@@ -57,6 +57,8 @@ class CreateUserCommand extends Command {
 
 class UserCommands {
 
+    public function __construct() {}
+
     #[AsCommand(name: 'app:update-user')]
     public function update() {
     }
@@ -84,6 +86,12 @@ class UserCommands {
     ): int {
         return 0;
     }
+
+    #[Interact]
+    public function askUser() {
+    }
+
+    public function dead() {} // error: Unused Symfony\UserCommands::dead
 
     public function notACommand(MethodCommandUnusedMode $mode, #[\Symfony\Component\Console\Attribute\MapInput] MethodCommandUnusedInput $input): void {} // error: Unused Symfony\UserCommands::notACommand
 }
@@ -135,6 +143,42 @@ class InheritedInvokeCommand extends InheritedInvokeParent {
 
 enum InheritedInvokeMode: string {
     case On = 'on';
+}
+
+abstract class MethodCommandsParent {
+
+    public function __construct() {}
+
+    #[Interact]
+    public function askParent() {}
+}
+
+class ChildMethodCommands extends MethodCommandsParent {
+
+    #[AsCommand(name: 'app:child')]
+    public function run() {}
+}
+
+abstract class InheritedMethodCommandParent {
+
+    #[AsCommand(name: 'app:inherited-method')]
+    public function run() {}
+}
+
+class InheritedMethodCommand extends InheritedMethodCommandParent {
+
+    public function __construct() {}
+
+    #[Interact]
+    public function askChild() {}
+}
+
+class NotACommand {
+
+    public function __construct() {} // error: Unused Symfony\NotACommand::__construct
+
+    #[Interact]
+    public function askUser() {} // error: Unused Symfony\NotACommand::askUser
 }
 
 class LegacyNamedCommand extends Command { // no #[AsCommand], name passed to parent constructor
