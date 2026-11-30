@@ -15,13 +15,14 @@ use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use function getmypid;
 use function sys_get_temp_dir;
+use function uniqid;
 
 final class UsageCacheStorageTest extends TestCase
 {
 
     public function testWriteAndReadRoundTrip(): void
     {
-        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test', offloadCollectorData: true);
+        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test', offloadCollectorData: true, editorMode: false);
 
         $scopeFile = '/app/index.php';
         $usages = $this->createSampleUsages();
@@ -39,7 +40,7 @@ final class UsageCacheStorageTest extends TestCase
 
     public function testWriteReturnsSameHashForSameData(): void
     {
-        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test', offloadCollectorData: true);
+        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test', offloadCollectorData: true, editorMode: false);
 
         $scopeFile = '/app/index.php';
         $usages = $this->createSampleUsages();
@@ -52,7 +53,7 @@ final class UsageCacheStorageTest extends TestCase
 
     public function testReadMissingHashThrows(): void
     {
-        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test-missing', offloadCollectorData: true);
+        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test-missing', offloadCollectorData: true, editorMode: false);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('DCD cache file not found');
@@ -62,7 +63,7 @@ final class UsageCacheStorageTest extends TestCase
 
     public function testDisabledCachePassesDataThrough(): void
     {
-        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test-disabled', offloadCollectorData: false);
+        $cache = new UsageCacheStorage(sys_get_temp_dir() . '/dcd-test-disabled', offloadCollectorData: false, editorMode: false);
 
         $scopeFile = '/app/index.php';
         $usages = $this->createSampleUsages();
@@ -97,7 +98,7 @@ final class UsageCacheStorageTest extends TestCase
     public function testGcRemovesUnreadFiles(): void
     {
         $tmpDir = sys_get_temp_dir() . '/dcd-test-gc-' . getmypid();
-        $cache = new UsageCacheStorage($tmpDir, offloadCollectorData: true);
+        $cache = new UsageCacheStorage($tmpDir, offloadCollectorData: true, editorMode: false);
 
         $scopeFile = '/app/index.php';
         $usages = $this->createSampleUsages();
@@ -110,13 +111,31 @@ final class UsageCacheStorageTest extends TestCase
         $cache->gc();
 
         // hash1 should still be readable by a fresh instance
-        $freshCache = new UsageCacheStorage($tmpDir, offloadCollectorData: true);
+        $freshCache = new UsageCacheStorage($tmpDir, offloadCollectorData: true, editorMode: false);
         $restored = $freshCache->unpack($hash1[0], $scopeFile);
         self::assertCount(1, $restored);
 
         // hash2 should be gone
         $this->expectException(LogicException::class);
         $freshCache->unpack($hash2[0], $scopeFile);
+    }
+
+    public function testGcKeepsUnreadFilesInEditorMode(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/' . uniqid('dcd-test-gc-editor-mode-', true);
+        $cache = new UsageCacheStorage($tmpDir, offloadCollectorData: true, editorMode: true);
+
+        $scopeFile = '/app/index.php';
+        $usages = $this->createSampleUsages();
+
+        $readHash = $cache->pack([$usages[0]], $scopeFile);
+        $unreadHash = $cache->pack([$usages[1]], $scopeFile);
+
+        $cache->unpack($readHash[0], $scopeFile);
+        $cache->gc();
+
+        $freshCache = new UsageCacheStorage($tmpDir, offloadCollectorData: true, editorMode: false);
+        self::assertCount(1, $freshCache->unpack($unreadHash[0], $scopeFile));
     }
 
     /**

@@ -13,6 +13,7 @@ services:
         arguments:
             tmpDir: %tmpDir%
             offloadCollectorData: %shipmonkDeadCode.cache.offloadCollectorData%
+            editorMode: ::is_string(%singleReflectionInsteadOfFile%)
     -
         class: ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector
     -
