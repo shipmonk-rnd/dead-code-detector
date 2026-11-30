@@ -66,6 +66,7 @@ parameters:
 - `#[AsSchedule]`, `#[AsCronTask]`, `#[AsPeriodicTask]`
 - `#[AutoconfigureTag('doctrine.event_listener')]`, `#[Autoconfigure(constructor:)]`, `#[Autoconfigure(calls:)]`, `#[AutowireCallable]`
 - `defaultIndexMethod` and `defaultPriorityMethod` in `#[AutowireLocator]`, `#[AutowireIterator]`, `#[TaggedIterator]`, `#[TaggedLocator]`
+- implicit `getDefaultPriority` of services in `#[AutowireIterator]` and `#[TaggedIterator]`
 - Workflow event listener attributes: `#[AsAnnounceListener]`, ...
 - `EventSubscriberInterface::getSubscribedEvents`
 - `onKernelResponse`, `onKernelRequest`, etc
@@ -79,6 +80,7 @@ parameters:
 - `repositoryMethod` in `#[UniqueEntity]` attribute
 - lifecycle event attributes `#[PreFlush]`, `#[PostLoad]`, ...
 - enums in `#[Column(enumType: UserStatus::class)]`
+- constructors of classes created by the DQL `NEW` operator (needs [phpstan-doctrine](https://github.com/phpstan/phpstan-doctrine) with `objectManagerLoader`)
 
 #### PHPUnit:
 - **data provider methods**
@@ -121,7 +123,7 @@ parameters:
 
 #### Laravel:
 - Route registration — `Route::get/post/put/...()`, `resource()`, `apiResource()` with callable, string (`Controller@method`), and invokable syntax
-- Event listeners — `Event::listen()`, `Event::subscribe()`, auto-discovered listeners (`handle*`/`__invoke` with typed first param)
+- Event listeners — `Event::listen()`, `Event::subscribe()`, `EventServiceProvider::$listen` and `$subscribe`, auto-discovered listeners (`handle*`/`__invoke` with typed first param)
 - Scheduled jobs — `Schedule::job()`
 - Gates & policies — `Gate::define()`, `Gate::policy()`, `$this->authorize()` with automatic policy class resolution
 - Real-time facades — `\Facades\...` static calls mapped to the underlying class
@@ -545,6 +547,9 @@ parameters:
         filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
             wrappedErrorFormatter: table
 ```
+
+> [!NOTE]
+> PHPStan 2.3.6 and newer do not report those false positives. You do not need the formatter there.
 
 ## Future scope:
 - Dead class detection

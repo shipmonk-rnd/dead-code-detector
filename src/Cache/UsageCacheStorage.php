@@ -25,6 +25,8 @@ final class UsageCacheStorage
 
     private readonly bool $offloadCollectorData;
 
+    private readonly bool $editorMode;
+
     /**
      * @var array<string, true>
      */
@@ -33,10 +35,12 @@ final class UsageCacheStorage
     public function __construct(
         string $tmpDir,
         bool $offloadCollectorData,
+        bool $editorMode,
     )
     {
         $this->cacheDir = $tmpDir . '/dcd';
         $this->offloadCollectorData = $offloadCollectorData;
+        $this->editorMode = $editorMode;
     }
 
     /**
@@ -109,10 +113,13 @@ final class UsageCacheStorage
 
     /**
      * Delete all files in cacheDir that were not read by this cache instance
+     *
+     * PHPStan does not save the result cache in editor mode.
+     * The older result cache on disk then references files that this run did not read, so gc keeps them.
      */
     public function gc(): void
     {
-        if (!is_dir($this->cacheDir)) {
+        if ($this->editorMode || !is_dir($this->cacheDir)) {
             return;
         }
 
