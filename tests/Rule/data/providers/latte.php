@@ -134,6 +134,8 @@ class TypedTemplate extends Template
 
     public TypedTemplateModel $model;
 
+    public TypedTemplateDeclaredOnlyModel $declaredOnly; // error: Property LatteProvider\TypedTemplate::$declaredOnly is never written
+
     public function helperNotUsed(): void // error: Unused LatteProvider\TypedTemplate::helperNotUsed
     {
     }
@@ -142,6 +144,14 @@ class TypedTemplate extends Template
 class TypedTemplateModel
 {
     public function getValue(): string
+    {
+        return '';
+    }
+}
+
+class TypedTemplateDeclaredOnlyModel
+{
+    public function getValue(): string // error: Unused LatteProvider\TypedTemplateDeclaredOnlyModel::getValue
     {
         return '';
     }

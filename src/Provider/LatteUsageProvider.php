@@ -112,10 +112,11 @@ final class LatteUsageProvider implements ActivatableUsageProvider
             }
         }
 
-        // Typed template: Template::render() passes $this to Engine::render(), which exposes its public properties as template variables
+        // Typed template: Template::render() passes $this to Engine::render(), which exposes its public properties as template variables.
+        // The declared property types are not traversed: values get into the template by assignments, which are traversed instead.
         if ($classReflection->is(self::NETTE_TEMPLATE_CLASS) && $className !== self::NETTE_TEMPLATE_CLASS) {
             $note = sprintf('Latte typed template %s', $className);
-            $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: true)];
+            $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: true, traversePropertyTypes: false)];
         }
 
         return $usages;
@@ -132,6 +133,7 @@ final class LatteUsageProvider implements ActivatableUsageProvider
         ClassReflection $classReflection,
         string $note,
         bool $declaredOnly,
+        bool $traversePropertyTypes,
     ): array
     {
         $usages = [];
@@ -152,6 +154,10 @@ final class LatteUsageProvider implements ActivatableUsageProvider
                 new ClassPropertyRef($className, $property->getName(), possibleDescendant: false),
                 AccessType::READ,
             );
+
+            if (!$traversePropertyTypes) {
+                continue;
+            }
 
             $propertyType = $classReflection->getNativeProperty($property->getName())->getReadableType();
             $usages = [
@@ -234,7 +240,7 @@ final class LatteUsageProvider implements ActivatableUsageProvider
 
         foreach ($parametersType->getObjectClassReflections() as $classReflection) {
             $note = "{$rootContext} -> {$classReflection->getNativeReflection()->getShortName()}";
-            $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: false)];
+            $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: false, traversePropertyTypes: true)];
         }
 
         return $usages;
