@@ -80,6 +80,30 @@ class DynamicPropertyModel
     }
 }
 
+class AppendedModel
+{
+    public function getValue(): string
+    {
+        return '';
+    }
+}
+
+class NestedDimModel
+{
+    public function getValue(): string
+    {
+        return '';
+    }
+}
+
+class CoalesceModel
+{
+    public function getValue(): string
+    {
+        return '';
+    }
+}
+
 class AddedModel
 {
     public function getValue(): string
@@ -145,6 +169,9 @@ function render(Engine $latte, Template $template, TypedTemplate $typedTemplate)
     $latte->renderToString('page.latte', ['model' => new ArrayModel()]);
 
     $template->foo = new DynamicPropertyModel();
+    $template->items[] = new AppendedModel();
+    $template->nested['key'][] = new NestedDimModel();
+    $template->coalesced ??= new CoalesceModel();
     $template->add('added', new AddedModel());
     $template->setParameters(['params' => new ParametersModel()]);
 

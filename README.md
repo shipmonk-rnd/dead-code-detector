@@ -113,7 +113,7 @@ parameters:
 #### Latte:
 - View objects passed as parameters to Latte templates (including transitively referenced ones)
   - Passed in an array to `Latte\Engine::render()`, `renderToString()`
-  - Passed to Nette `Template::render()`, `renderToString()`, `add()`, `setParameters()` or assigned via `$template->foo = $viewModel`
+  - Passed to Nette `Template::render()`, `renderToString()`, `add()`, `setParameters()` or assigned via `$template->foo = $viewModel` (also `$template->foo[] = $viewModel` and `??=`)
 - Public properties of a parameters object passed to `Latte\Engine::render()`, `renderToString()` and of typed templates extending `Nette\Bridges\ApplicationLatte\Template`
   - Latte exposes only the properties of such object to the template, so its other methods are not marked as used
 - `#[TemplateFilter]`, `#[TemplateFunction]` methods

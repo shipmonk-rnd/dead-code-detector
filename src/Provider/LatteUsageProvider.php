@@ -6,7 +6,9 @@ use Composer\InstalledVersions;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\AssignOp\Coalesce;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Identifier;
@@ -78,7 +80,7 @@ final class LatteUsageProvider implements ActivatableUsageProvider
             return $this->getUsagesFromRenderCall($node, $scope);
         }
 
-        if ($node instanceof Assign) {
+        if ($node instanceof Assign || $node instanceof Coalesce) {
             return $this->getUsagesFromTemplatePropertyAssign($node, $scope);
         }
 
@@ -238,22 +240,28 @@ final class LatteUsageProvider implements ActivatableUsageProvider
     }
 
     /**
-     * Handles $template->foo = $value; (both dynamic and declared properties of a template)
+     * Handles $template->foo = $value; $template->foo[] = $value; $template->foo ??= $value; (both dynamic and declared properties of a template)
      *
      * @return list<ClassMemberUsage>
      */
     private function getUsagesFromTemplatePropertyAssign(
-        Assign $node,
+        Assign|Coalesce $node,
         Scope $scope,
     ): array
     {
-        if (!$node->var instanceof PropertyFetch) {
+        $target = $node->var;
+
+        while ($target instanceof ArrayDimFetch) {
+            $target = $target->var;
+        }
+
+        if (!$target instanceof PropertyFetch) {
             return [];
         }
 
         $isTemplate = false;
 
-        foreach ($scope->getType($node->var->var)->getObjectClassNames() as $className) {
+        foreach ($scope->getType($target->var)->getObjectClassNames() as $className) {
             if (!$this->reflectionProvider->hasClass($className)) {
                 continue;
             }
