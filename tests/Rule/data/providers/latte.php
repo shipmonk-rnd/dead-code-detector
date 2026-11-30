@@ -7,13 +7,22 @@ use Latte\Attributes\TemplateFunction;
 use Latte\Engine;
 use Nette\Bridges\ApplicationLatte\Template;
 
-class EngineParameters
+class EngineParametersParent
+{
+    public EngineInheritedChild $inherited;
+
+    public function parentNotUsed(): void // error: Unused LatteProvider\EngineParametersParent::parentNotUsed
+    {
+    }
+}
+
+class EngineParameters extends EngineParametersParent
 {
     public string $title = '';
 
     public EngineChild $child;
 
-    public function getTitle(): string
+    public function getTitle(): string // error: Unused LatteProvider\EngineParameters::getTitle
     {
         return $this->title;
     }
@@ -40,6 +49,14 @@ class EngineParameters
 }
 
 class EngineChild
+{
+    public function getName(): string
+    {
+        return '';
+    }
+}
+
+class EngineInheritedChild
 {
     public function getName(): string
     {
@@ -122,6 +139,7 @@ function render(Engine $latte, Template $template, TypedTemplate $typedTemplate)
 {
     $params = new EngineParameters();
     $params->child = new EngineChild();
+    $params->inherited = new EngineInheritedChild();
 
     $latte->render('page.latte', $params);
     $latte->renderToString('page.latte', ['model' => new ArrayModel()]);

@@ -4,6 +4,7 @@ namespace ShipMonk\PHPStan\DeadCode\Provider;
 
 use Composer\InstalledVersions;
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\MethodCall;
@@ -29,6 +30,18 @@ final class LatteUsageProvider implements ActivatableUsageProvider
     private const ENGINE_CLASS = 'Latte\Engine';
     private const NETTE_TEMPLATE_CLASS = 'Nette\Bridges\ApplicationLatte\Template';
     private const NETTE_TEMPLATE_INTERFACE = 'Nette\Application\UI\Template';
+
+    private const ENGINE_PARAMETERS_ARG_INDEXES = [
+        'render' => 1,
+        'rendertostring' => 1,
+    ];
+
+    private const NETTE_TEMPLATE_PARAMETERS_ARG_INDEXES = [
+        'render' => 1,
+        'rendertostring' => 1,
+        'setparameters' => 0,
+        'add' => 1,
+    ];
 
     private readonly ReflectionProvider $reflectionProvider;
 
@@ -98,24 +111,36 @@ final class LatteUsageProvider implements ActivatableUsageProvider
 
         // Typed template: Template::render() passes $this to Engine::render(), which exposes its public properties as template variables
         if ($classReflection->is(self::NETTE_TEMPLATE_CLASS) && $className !== self::NETTE_TEMPLATE_CLASS) {
-            $usages = [...$usages, ...$this->getTypedTemplateUsages($classReflection)];
+            $note = sprintf('Latte typed template %s', $className);
+            $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: true)];
         }
 
         return $usages;
     }
 
     /**
+     * Latte gives the public properties of an object to the template as variables, but not the object itself.
+     * Thus the template can read the properties, but it cannot call methods of the object.
+     *
+     * @param non-empty-string $note
      * @return list<ClassMemberUsage>
      */
-    private function getTypedTemplateUsages(ClassReflection $classReflection): array
+    private function getPropertyVariableUsages(
+        ClassReflection $classReflection,
+        string $note,
+        bool $declaredOnly,
+    ): array
     {
         $usages = [];
         $nativeReflection = $classReflection->getNativeReflection();
         $className = $nativeReflection->getName();
-        $note = sprintf('Latte typed template %s', $className);
 
         foreach ($nativeReflection->getProperties() as $property) {
-            if ($property->getDeclaringClass()->getName() !== $className || !$property->isPublic() || $property->isStatic()) {
+            if (!$property->isPublic() || $property->isStatic()) {
+                continue;
+            }
+
+            if ($declaredOnly && $property->getDeclaringClass()->getName() !== $className) {
                 continue;
             }
 
@@ -147,28 +172,9 @@ final class LatteUsageProvider implements ActivatableUsageProvider
             return [];
         }
 
-        $parametersArgIndex = $this->getParametersArgIndex($node->var, $node->name->toString(), $scope);
+        $methodName = strtolower($node->name->toString());
 
-        if ($parametersArgIndex === null) {
-            return [];
-        }
-
-        $parametersArg = $node->getArgs()[$parametersArgIndex] ?? null;
-
-        if ($parametersArg === null) {
-            return [];
-        }
-
-        return $this->traverseExpression($parametersArg->value, $node, $scope);
-    }
-
-    private function getParametersArgIndex(
-        Expr $caller,
-        string $methodName,
-        Scope $scope,
-    ): ?int
-    {
-        foreach ($scope->getType($caller)->getObjectClassNames() as $className) {
+        foreach ($scope->getType($node->var)->getObjectClassNames() as $className) {
             if (!$this->reflectionProvider->hasClass($className)) {
                 continue;
             }
@@ -176,27 +182,59 @@ final class LatteUsageProvider implements ActivatableUsageProvider
             $classReflection = $this->reflectionProvider->getClass($className);
 
             if ($classReflection->is(self::ENGINE_CLASS)) {
-                $engineMethods = [
-                    'render' => 1,
-                    'rendertostring' => 1,
-                ];
+                $parametersArg = $this->getArg($node, self::ENGINE_PARAMETERS_ARG_INDEXES[$methodName] ?? null);
 
-                return $engineMethods[strtolower($methodName)] ?? null;
+                return $parametersArg === null ? [] : $this->getUsagesFromEngineParameters($parametersArg->value, $node, $scope);
             }
 
             if ($classReflection->is(self::NETTE_TEMPLATE_CLASS)) {
-                $templateMethods = [
-                    'render' => 1,
-                    'rendertostring' => 1,
-                    'setparameters' => 0,
-                    'add' => 1,
-                ];
+                $parametersArg = $this->getArg($node, self::NETTE_TEMPLATE_PARAMETERS_ARG_INDEXES[$methodName] ?? null);
 
-                return $templateMethods[strtolower($methodName)] ?? null;
+                return $parametersArg === null ? [] : $this->traverseExpression($parametersArg->value, $node, $scope);
             }
         }
 
-        return null;
+        return [];
+    }
+
+    private function getArg(
+        MethodCall $node,
+        ?int $index,
+    ): ?Arg
+    {
+        if ($index === null) {
+            return null;
+        }
+
+        return $node->getArgs()[$index] ?? null;
+    }
+
+    /**
+     * Latte\Helpers::resolveParams() turns an object into template variables with get_object_vars().
+     *
+     * @return list<ClassMemberUsage>
+     */
+    private function getUsagesFromEngineParameters(
+        Expr $parametersExpr,
+        Node $node,
+        Scope $scope,
+    ): array
+    {
+        $parametersType = $scope->getType($parametersExpr);
+
+        if (!$parametersType->isObject()->yes()) {
+            return $this->traverseExpression($parametersExpr, $node, $scope);
+        }
+
+        $usages = [];
+        $rootContext = $this->getRootContext($node, $scope);
+
+        foreach ($parametersType->getObjectClassReflections() as $classReflection) {
+            $note = "{$rootContext} -> {$classReflection->getNativeReflection()->getShortName()}";
+            $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: false)];
+        }
+
+        return $usages;
     }
 
     /**
