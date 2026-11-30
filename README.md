@@ -116,6 +116,7 @@ parameters:
   - Passed to Nette `Template::render()`, `renderToString()`, `add()`, `setParameters()` or assigned via `$template->foo = $viewModel` (also `$template->foo[] = $viewModel` and `??=`)
 - Public properties of a parameters object passed to `Latte\Engine::render()`, `renderToString()` and of typed templates extending `Nette\Bridges\ApplicationLatte\Template`
   - Latte exposes only the properties of such object to the template, so its other methods are not marked as used
+- Properties `$user`, `$baseUrl`, `$basePath`, `$flashes`, `$control`, `$presenter` of typed templates are marked as written, because Nette fills them
 - `#[TemplateFilter]`, `#[TemplateFunction]` methods
 
 #### Nette Tester:

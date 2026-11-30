@@ -46,6 +46,18 @@ final class LatteUsageProvider implements ActivatableUsageProvider
         'add' => 1,
     ];
 
+    /**
+     * Nette\Bridges\ApplicationLatte\TemplateFactory writes these variables to each template that declares them as properties
+     */
+    private const NETTE_TEMPLATE_DEFAULT_VARIABLES = [
+        'user',
+        'baseUrl',
+        'basePath',
+        'flashes',
+        'control',
+        'presenter',
+    ];
+
     private readonly ReflectionProvider $reflectionProvider;
 
     private readonly TemplateViewDataTraverser $traverser;
@@ -117,6 +129,37 @@ final class LatteUsageProvider implements ActivatableUsageProvider
         if ($classReflection->is(self::NETTE_TEMPLATE_CLASS) && $className !== self::NETTE_TEMPLATE_CLASS) {
             $note = sprintf('Latte typed template %s', $className);
             $usages = [...$usages, ...$this->getPropertyVariableUsages($classReflection, $note, declaredOnly: true, traversePropertyTypes: false)];
+            $usages = [...$usages, ...$this->getDefaultVariableWriteUsages($classReflection)];
+        }
+
+        return $usages;
+    }
+
+    /**
+     * @return list<ClassPropertyUsage>
+     */
+    private function getDefaultVariableWriteUsages(ClassReflection $classReflection): array
+    {
+        $usages = [];
+        $className = $classReflection->getName();
+        $note = sprintf('Latte typed template %s, written by Nette TemplateFactory', $className);
+
+        foreach (self::NETTE_TEMPLATE_DEFAULT_VARIABLES as $propertyName) {
+            if (!$classReflection->hasNativeProperty($propertyName)) {
+                continue;
+            }
+
+            $property = $classReflection->getNativeProperty($propertyName);
+
+            if ($property->getDeclaringClass()->getName() !== $className || !$property->isPublic() || $property->isStatic()) {
+                continue;
+            }
+
+            $usages[] = new ClassPropertyUsage(
+                UsageOrigin::createVirtual($this, VirtualUsageData::withNote($note)),
+                new ClassPropertyRef($className, $propertyName, possibleDescendant: false),
+                AccessType::WRITE,
+            );
         }
 
         return $usages;

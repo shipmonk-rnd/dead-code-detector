@@ -5,6 +5,7 @@ namespace LatteProvider;
 use Latte\Attributes\TemplateFilter;
 use Latte\Attributes\TemplateFunction;
 use Latte\Engine;
+use Nette\Application\UI\Presenter;
 use Nette\Bridges\ApplicationLatte\Template;
 
 class EngineParametersParent
@@ -135,6 +136,10 @@ class TypedTemplate extends Template
     public TypedTemplateModel $model;
 
     public TypedTemplateDeclaredOnlyModel $declaredOnly; // error: Property LatteProvider\TypedTemplate::$declaredOnly is never written
+
+    public string $basePath;
+
+    public Presenter $presenter;
 
     public function helperNotUsed(): void // error: Unused LatteProvider\TypedTemplate::helperNotUsed
     {
