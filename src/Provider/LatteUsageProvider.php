@@ -3,8 +3,6 @@
 namespace ShipMonk\PHPStan\DeadCode\Provider;
 
 use Composer\InstalledVersions;
-use FilesystemIterator;
-use LogicException;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Assign;
@@ -15,8 +13,6 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Node\InClassNode;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
@@ -24,24 +20,9 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
-use SplFileInfo;
-use UnexpectedValueException;
-use function file_get_contents;
-use function is_dir;
-use function is_file;
-use function ltrim;
-use function preg_match;
-use function preg_match_all;
-use function preg_split;
 use function sprintf;
-use function str_ends_with;
 use function strtolower;
-use const PREG_SET_ORDER;
-use const PREG_SPLIT_NO_EMPTY;
 
-/**
- * @see https://latte.nette.org/en/type-system
- */
 final class LatteUsageProvider implements ActivatableUsageProvider
 {
 
@@ -55,34 +36,15 @@ final class LatteUsageProvider implements ActivatableUsageProvider
 
     private readonly bool $enabled;
 
-    /**
-     * @var list<string>
-     */
-    private readonly array $templatePaths;
-
-    /**
-     * Lowercased class names referenced by {templateType} and {varType} tags in .latte files, lazily loaded.
-     *
-     * @var array<string, string>|null
-     */
-    private ?array $classesReferencedInTemplates = null;
-
-    /**
-     * @param list<string> $analysedPaths
-     * @param list<string> $templatePaths
-     */
     public function __construct(
         ReflectionProvider $reflectionProvider,
         TemplateViewDataTraverser $traverser,
         ?bool $enabled,
-        array $analysedPaths,
-        array $templatePaths,
     )
     {
         $this->reflectionProvider = $reflectionProvider;
         $this->traverser = $traverser;
         $this->enabled = $enabled ?? InstalledVersions::isInstalled('latte/latte');
-        $this->templatePaths = [...$analysedPaths, ...$templatePaths];
     }
 
     public function isEnabled(): bool
@@ -137,16 +99,6 @@ final class LatteUsageProvider implements ActivatableUsageProvider
         // Typed template: Template::render() passes $this to Engine::render(), which exposes its public properties as template variables
         if ($classReflection->is(self::NETTE_TEMPLATE_CLASS) && $className !== self::NETTE_TEMPLATE_CLASS) {
             $usages = [...$usages, ...$this->getTypedTemplateUsages($classReflection)];
-        }
-
-        // Classes declared by {templateType} or {varType} in templates may be accessed in any way from the template
-        $classesInTemplates = $this->getClassesReferencedInTemplates();
-
-        if (isset($classesInTemplates[strtolower($className)])) {
-            $usages = [
-                ...$usages,
-                ...$this->traverser->getUsages([$className], sprintf('Latte template type %s', $className), $this),
-            ];
         }
 
         return $usages;
@@ -312,111 +264,6 @@ final class LatteUsageProvider implements ActivatableUsageProvider
         }
 
         return "{$scope->getClassReflection()->getName()}::{$functionName}({$node->getStartLine()})";
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function getClassesReferencedInTemplates(): array
-    {
-        if ($this->classesReferencedInTemplates !== null) {
-            return $this->classesReferencedInTemplates;
-        }
-
-        $classes = [];
-
-        foreach ($this->findLatteFiles() as $latteFile) {
-            $contents = file_get_contents($latteFile);
-
-            if ($contents === false) {
-                throw new LogicException(sprintf('Unable to read Latte template %s', $latteFile));
-            }
-
-            foreach (self::findClassesInTemplate($contents) as $className) {
-                $classes[strtolower($className)] = $className;
-            }
-        }
-
-        return $this->classesReferencedInTemplates = $classes;
-    }
-
-    /**
-     * Extracts class names from {templateType Class} and {varType Type $var} tags.
-     *
-     * @return list<string>
-     */
-    public static function findClassesInTemplate(string $contents): array
-    {
-        $types = [];
-
-        if (preg_match_all('~\{templateType\s+([^\s}]+)\s*\}~', $contents, $matches, PREG_SET_ORDER) !== false) {
-            foreach ($matches as $match) {
-                $types[] = $match[1];
-            }
-        }
-
-        if (preg_match_all('~\{varType\s+([^}]+?)\s+\$\w+\s*\}~', $contents, $matches, PREG_SET_ORDER) !== false) {
-            foreach ($matches as $match) {
-                $types[] = $match[1];
-            }
-        }
-
-        $classes = [];
-
-        foreach ($types as $type) {
-            $parts = preg_split('~[\s|&?()<>,\[\]{}:]+~', $type, -1, PREG_SPLIT_NO_EMPTY);
-
-            if ($parts === false) {
-                continue;
-            }
-
-            foreach ($parts as $part) {
-                if (preg_match('~^\\\\?[a-zA-Z_][a-zA-Z0-9_]*(\\\\[a-zA-Z_][a-zA-Z0-9_]*)*$~', $part) === 1) {
-                    $classes[] = ltrim($part, '\\');
-                }
-            }
-        }
-
-        return $classes;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function findLatteFiles(): array
-    {
-        $files = [];
-
-        foreach ($this->templatePaths as $path) {
-            if (is_file($path)) {
-                if (str_ends_with($path, '.latte')) {
-                    $files[] = $path;
-                }
-
-                continue;
-            }
-
-            if (!is_dir($path)) {
-                continue;
-            }
-
-            try {
-                $iterator = new RecursiveIteratorIterator(
-                    new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
-                );
-
-                /** @var SplFileInfo $file */
-                foreach ($iterator as $file) {
-                    if ($file->isFile() && $file->getExtension() === 'latte') {
-                        $files[] = $file->getPathname();
-                    }
-                }
-            } catch (UnexpectedValueException $e) {
-                throw new LogicException(sprintf('Unable to search Latte templates in %s', $path), 0, $e);
-            }
-        }
-
-        return $files;
     }
 
     private function createMethodUsage(

@@ -1317,8 +1317,6 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 self::createReflectionProvider(),
                 $templateViewDataTraverser,
                 $this->providersEnabled,
-                [__DIR__ . '/data/providers/latte.php', __DIR__ . '/data/providers/latte-missing'],
-                [__DIR__ . '/data/providers/latte', __DIR__ . '/data/providers/latte-single-file.latte'],
             ),
             new StreamWrapperUsageProvider(
                 $this->providersEnabled,

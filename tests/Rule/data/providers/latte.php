@@ -98,40 +98,6 @@ class TypedTemplateModel
     }
 }
 
-class TemplateTypeParameters
-{
-    public string $lang = '';
-
-    public function getLang(): string
-    {
-        return $this->lang;
-    }
-}
-
-class VarTypeModel
-{
-    public function getValue(): string
-    {
-        return '';
-    }
-}
-
-class VarTypeItem
-{
-    public function getValue(): string
-    {
-        return '';
-    }
-}
-
-class SingleFileModel
-{
-    public function getValue(): string
-    {
-        return '';
-    }
-}
-
 class NotInTemplate
 {
     public function getValue(): string // error: Unused LatteProvider\NotInTemplate::getValue
