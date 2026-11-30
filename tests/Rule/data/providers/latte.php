@@ -72,6 +72,14 @@ class ArrayModel
     }
 }
 
+class CreateTemplateModel
+{
+    public function getValue(): string
+    {
+        return '';
+    }
+}
+
 class DynamicPropertyModel
 {
     public function getValue(): string
@@ -167,6 +175,7 @@ function render(Engine $latte, Template $template, TypedTemplate $typedTemplate)
 
     $latte->render('page.latte', $params);
     $latte->renderToString('page.latte', ['model' => new ArrayModel()]);
+    $latte->createTemplate('page.latte', ['model' => new CreateTemplateModel()])->render();
 
     $template->foo = new DynamicPropertyModel();
     $template->items[] = new AppendedModel();

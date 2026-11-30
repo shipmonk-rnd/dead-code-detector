@@ -36,6 +36,7 @@ final class LatteUsageProvider implements ActivatableUsageProvider
     private const ENGINE_PARAMETERS_ARG_INDEXES = [
         'render' => 1,
         'rendertostring' => 1,
+        'createtemplate' => 1,
     ];
 
     private const NETTE_TEMPLATE_PARAMETERS_ARG_INDEXES = [
