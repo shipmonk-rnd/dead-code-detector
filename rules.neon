@@ -144,6 +144,13 @@ services:
             enabled: %shipmonkDeadCode.usageProviders.laravel.enabled%
 
     -
+        class: ShipMonk\PHPStan\DeadCode\Provider\LaravelTestLifecycleUsageProvider
+        tags:
+            - shipmonk.deadCode.memberUsageProvider
+        arguments:
+            enabled: %shipmonkDeadCode.usageProviders.laravel.enabled%
+
+    -
         class: ShipMonk\PHPStan\DeadCode\Provider\BladeUsageProvider
         tags:
             - shipmonk.deadCode.memberUsageProvider
