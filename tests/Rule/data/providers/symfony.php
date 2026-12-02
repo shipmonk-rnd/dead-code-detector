@@ -161,6 +161,8 @@ class ChildMethodCommands extends MethodCommandsParent {
 
 abstract class InheritedMethodCommandParent {
 
+    public function __construct() {} // error: Unused Symfony\InheritedMethodCommandParent::__construct
+
     #[AsCommand(name: 'app:inherited-method')]
     public function run() {}
 }
@@ -171,6 +173,40 @@ class InheritedMethodCommand extends InheritedMethodCommandParent {
 
     #[Interact]
     public function askChild() {}
+}
+
+class PrivateMethodCommand {
+
+    public function __construct() {} // error: Unused Symfony\PrivateMethodCommand::__construct
+
+    #[AsCommand(name: 'app:private')]
+    private function run() {} // the autoconfiguration reads only public methods
+
+    #[Interact]
+    public function ask() {} // error: Unused Symfony\PrivateMethodCommand::ask
+}
+
+class ConstructorAsCommand {
+
+    #[AsCommand(name: 'app:constructor')]
+    public function __construct() {}
+
+    #[Interact]
+    public function ask() {} // error: Unused Symfony\ConstructorAsCommand::ask
+}
+
+class MethodCommandWithPlainInvoke {
+
+    #[AsCommand(name: 'app:with-plain-invoke')]
+    public function run() {}
+
+    public function __invoke(#[\Symfony\Component\Console\Attribute\Argument] PlainInvokeMode $mode): int { // not a command without a class-level #[AsCommand]
+        return 0;
+    }
+}
+
+enum PlainInvokeMode: string {
+    case On = 'on'; // error: Unused Symfony\PlainInvokeMode::On
 }
 
 class NotACommand {

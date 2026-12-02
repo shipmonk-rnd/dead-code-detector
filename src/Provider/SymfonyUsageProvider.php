@@ -1999,7 +1999,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         $isCommand = $this->hasAttribute($nativeReflection, 'Symfony\Component\Console\Attribute\AsCommand')
             || $nativeReflection->isSubclassOf('Symfony\Component\Console\Command\Command');
 
-        $isMethodCommandService = $this->hasMethodCommand($nativeReflection);
+        $isMethodCommandService = !$nativeReflection->isAbstract() && $this->hasMethodCommand($nativeReflection);
 
         if (!$isCommand && !$isMethodCommandService) {
             return [];
@@ -2026,11 +2026,16 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
     }
 
     /**
-     * The autoconfiguration reads #[AsCommand] from all public methods of a service class, also from the inherited methods.
+     * The autoconfiguration reads #[AsCommand] from the public methods of a service class, also from the inherited methods.
+     * It skips the constructor and the destructor.
      */
     private function hasMethodCommand(ReflectionClass $class): bool
     {
         foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            if ($method->isConstructor() || $method->isDestructor()) {
+                continue;
+            }
+
             if ($this->hasAttribute($method, 'Symfony\Component\Console\Attribute\AsCommand')) {
                 return true;
             }
