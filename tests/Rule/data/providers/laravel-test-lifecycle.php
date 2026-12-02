@@ -158,3 +158,88 @@ class DatabaseSettingsTest extends TestCase
         return new \Illuminate\Foundation\Application();
     }
 }
+
+// --- Hooks of a concrete base class, whose subclass is the one using the trait ---
+
+trait InteractsWithShipping
+{
+}
+
+class ShippingBaseTest extends TestCase
+{
+    public function setUpInteractsWithShipping(): void
+    {
+    }
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+class ShippingTest extends ShippingBaseTest
+{
+    use InteractsWithShipping;
+}
+
+// --- A setUp helper of an abstract test case is a hook only when a subclass uses the matching trait ---
+
+abstract class HelperBaseTest extends TestCase
+{
+    protected function setUpLoggedInUser(): void // error: Unused LaravelTestLifecycle\HelperBaseTest::setUpLoggedInUser
+    {
+    }
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+class HelperTest extends HelperBaseTest
+{
+}
+
+// --- An abstract test case without subclasses never runs ---
+
+abstract class UnusedAbstractTest extends TestCase
+{
+    use InteractsWithShipping;
+
+    public function setUpInteractsWithShipping(): void // error: Unused LaravelTestLifecycle\UnusedAbstractTest::setUpInteractsWithShipping
+    {
+    }
+}
+
+// --- Laravel calls the hooks from the scope of its TestCase, so a private hook throws an Error ---
+
+class PrivateHookTest extends TestCase
+{
+    use InteractsWithShipping;
+
+    private function setUpInteractsWithShipping(): void // error: Unused LaravelTestLifecycle\PrivateHookTest::setUpInteractsWithShipping
+    {
+    }
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+// --- Settings may be declared in a trait ---
+
+trait SeedsByDefault
+{
+    protected bool $seed = true;
+}
+
+class TraitSettingTest extends TestCase
+{
+    use SeedsByDefault;
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}

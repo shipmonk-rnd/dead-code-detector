@@ -3,12 +3,15 @@
 namespace ShipMonk\PHPStan\DeadCode\Provider;
 
 use Composer\InstalledVersions;
-use ReflectionClass;
-use ReflectionMethod;
+use PhpParser\Node;
+use PHPStan\Analyser\Scope;
+use PHPStan\Node\InClassNode;
+use PHPStan\Reflection\ClassReflection;
 use ReflectionProperty;
-use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use function in_array;
-use function strlen;
 use function strrpos;
 use function substr;
 
@@ -51,32 +54,18 @@ final class LaravelTestLifecycleUsageProvider extends ReflectionBasedMemberUsage
         return $this->enabled;
     }
 
-    protected function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData
+    public function getUsages(
+        Node $node,
+        Scope $scope,
+    ): array
     {
-        $traitName = $this->getHookedTraitName($method->getName());
+        $usages = parent::getUsages($node, $scope);
 
-        if ($traitName === null) {
-            return null;
+        if ($node instanceof InClassNode) { // @phpstan-ignore phpstanApi.instanceofAssumption
+            $usages = [...$usages, ...$this->getHookUsages($node->getClassReflection())];
         }
 
-        $declaringClass = $method->getDeclaringClass();
-
-        if (!$declaringClass->isSubclassOf('Illuminate\Foundation\Testing\TestCase')) {
-            return null;
-        }
-
-        if ($declaringClass->isAbstract()) {
-            // the trait can be used by a subclass, where class_uses_recursive() would still find it
-            return VirtualUsageData::withNote('Possible Laravel test lifecycle hook in abstract test case');
-        }
-
-        foreach ($this->getTraitNames($declaringClass) as $usedTraitName) {
-            if (CaseInsensitiveName::equals($traitName, $this->getClassBasename($usedTraitName))) {
-                return VirtualUsageData::withNote('Laravel test lifecycle hook');
-            }
-        }
-
-        return null;
+        return $usages;
     }
 
     protected function shouldMarkPropertyAsRead(ReflectionProperty $property): ?VirtualUsageData
@@ -92,45 +81,39 @@ final class LaravelTestLifecycleUsageProvider extends ReflectionBasedMemberUsage
         return VirtualUsageData::withNote('Laravel test database setting read via property_exists()');
     }
 
-    private function getHookedTraitName(string $methodName): ?string
+    /**
+     * @return list<ClassMethodUsage>
+     */
+    private function getHookUsages(ClassReflection $classReflection): array
     {
-        foreach (['setUp', 'tearDown'] as $prefix) {
-            if (!CaseInsensitiveName::startsWith($methodName, $prefix)) {
-                continue;
-            }
+        // setUpTraits() reads the traits of static::class, so only a concrete test case calls the hooks.
+        // The hook can be declared in any ancestor; DeadCodeRule resolves the usage to the declaration.
+        if ($classReflection->isAbstract() || !$classReflection->is('Illuminate\Foundation\Testing\TestCase')) {
+            return [];
+        }
 
-            $traitName = substr($methodName, strlen($prefix));
+        $usages = [];
 
-            if ($traitName !== '') { // skip bare setUp and tearDown, they carry no trait name
-                return $traitName;
+        foreach ($classReflection->getTraits(recursive: true) as $trait) {
+            foreach (['setUp', 'tearDown'] as $prefix) {
+                $methodName = $prefix . $this->getClassBasename($trait->getName());
+
+                if (!$classReflection->hasNativeMethod($methodName)) {
+                    continue;
+                }
+
+                if ($classReflection->getNativeMethod($methodName)->isPrivate()) {
+                    continue; // Laravel calls the hook from the scope of its TestCase, so a private hook throws an Error
+                }
+
+                $usages[] = new ClassMethodUsage(
+                    UsageOrigin::createVirtual($this, VirtualUsageData::withNote('Laravel test lifecycle hook')),
+                    new ClassMethodRef($classReflection->getName(), $methodName, possibleDescendant: false),
+                );
             }
         }
 
-        return null;
-    }
-
-    /**
-     * @param ReflectionClass<object> $class
-     * @return list<string>
-     */
-    private function getTraitNames(ReflectionClass $class): array
-    {
-        $traitNames = [];
-        $currentClass = $class;
-
-        do {
-            foreach ($currentClass->getTraits() as $trait) {
-                $traitNames[] = $trait->getName();
-
-                foreach ($this->getTraitNames($trait) as $nestedTraitName) {
-                    $traitNames[] = $nestedTraitName;
-                }
-            }
-
-            $currentClass = $currentClass->getParentClass(); // Laravel resolves the list with class_uses_recursive(), which walks parents too
-        } while ($currentClass !== false);
-
-        return $traitNames;
+        return $usages;
     }
 
     private function getClassBasename(string $className): string
