@@ -22,6 +22,7 @@ use PHPStan\PhpDocParser\Lexer\Lexer;
 use PHPStan\PhpDocParser\Parser\PhpDocParser;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Testing\RuleTestCase as OriginalRuleTestCase;
+use PHPStan\Type\Doctrine\ObjectMetadataResolver;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhp;
@@ -59,6 +60,7 @@ use ShipMonk\PHPStan\DeadCode\Provider\EloquentUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\EnumUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\LaravelTestLifecycleUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\LaravelUsageProvider;
+use ShipMonk\PHPStan\DeadCode\Provider\LatteUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\MemberUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\NetteTesterUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\NetteUsageProvider;
@@ -188,7 +190,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     private function getUsageCacheStorage(): UsageCacheStorage
     {
         if ($this->usageCacheStorage === null) {
-            $this->usageCacheStorage = new UsageCacheStorage(__DIR__ . '/../../cache', offloadCollectorData: true);
+            $this->usageCacheStorage = new UsageCacheStorage(__DIR__ . '/../../cache', offloadCollectorData: true, editorMode: false);
         }
 
         return $this->usageCacheStorage;
@@ -1059,6 +1061,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'provider-phpbench' => [__DIR__ . '/data/providers/phpbench.php'];
         yield 'provider-behat' => [__DIR__ . '/data/providers/behat.php'];
         yield 'provider-doctrine' => [__DIR__ . '/data/providers/doctrine.php'];
+        yield 'provider-doctrine-dql' => [__DIR__ . '/data/providers/doctrine-dql.php'];
+        yield 'provider-doctrine-dql-nested' => [__DIR__ . '/data/providers/doctrine-dql-nested.php', self::requiresPackage('doctrine/orm', '>= 3.3')];
         yield 'provider-phpstan' => [__DIR__ . '/data/providers/phpstan.php'];
         yield 'provider-phpat' => [__DIR__ . '/data/providers/phpat.php'];
         yield 'provider-eloquent' => [__DIR__ . '/data/providers/eloquent.php'];
@@ -1068,6 +1072,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'provider-nette' => [__DIR__ . '/data/providers/nette.php'];
         yield 'provider-nette-container' => [__DIR__ . '/data/providers/nette-container.php'];
         yield 'provider-nette-tester' => [__DIR__ . '/data/providers/nette-tester.php'];
+        yield 'provider-latte' => [__DIR__ . '/data/providers/latte.php'];
         yield 'provider-apiphpdoc' => [__DIR__ . '/data/providers/api-phpdoc.php'];
         yield 'provider-composer' => [__DIR__ . '/data/providers/composer.php'];
         yield 'provider-enum' => [__DIR__ . '/data/providers/enum.php'];
@@ -1254,6 +1259,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 __DIR__ . '/data/providers/twig-template.php',
                 __DIR__ . '/data/providers/blade.php',
                 __DIR__ . '/data/providers/symfony-ux.php',
+                __DIR__ . '/data/providers/latte.php',
             ],
         );
 
@@ -1282,6 +1288,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             ),
             new DoctrineUsageProvider(
                 $this->providersEnabled,
+                self::getContainer()->getByType(ObjectMetadataResolver::class),
             ),
             new PhpStanUsageProvider(
                 $this->providersEnabled,
@@ -1314,6 +1321,11 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 self::getContainer()->getByType(ReflectionProvider::class),
                 $this->providersEnabled,
                 [__DIR__ . '/data/providers/nette/services.neon'],
+            ),
+            new LatteUsageProvider(
+                self::createReflectionProvider(),
+                $templateViewDataTraverser,
+                $this->providersEnabled,
             ),
             new StreamWrapperUsageProvider(
                 $this->providersEnabled,
@@ -1578,7 +1590,10 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     {
         return array_merge(
             parent::getAdditionalConfigFiles(),
-            [__DIR__ . '/data/visitors.neon'],
+            [
+                __DIR__ . '/data/visitors.neon',
+                __DIR__ . '/data/providers/doctrine/phpstan-doctrine.neon',
+            ],
         );
     }
 

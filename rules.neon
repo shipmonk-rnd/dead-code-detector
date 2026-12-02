@@ -13,6 +13,7 @@ services:
         arguments:
             tmpDir: %tmpDir%
             offloadCollectorData: %shipmonkDeadCode.cache.offloadCollectorData%
+            editorMode: ::is_string(%singleReflectionInsteadOfFile%)
     -
         class: ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector
     -
@@ -173,6 +174,13 @@ services:
             enabled: %shipmonkDeadCode.usageProviders.netteTester.enabled%
 
     -
+        class: ShipMonk\PHPStan\DeadCode\Provider\LatteUsageProvider
+        tags:
+            - shipmonk.deadCode.memberUsageProvider
+        arguments:
+            enabled: %shipmonkDeadCode.usageProviders.latte.enabled%
+
+    -
         class: ShipMonk\PHPStan\DeadCode\Provider\StreamWrapperUsageProvider
         tags:
             - shipmonk.deadCode.memberUsageProvider
@@ -320,6 +328,8 @@ parameters:
                 containerNeonPaths: []
             netteTester:
                 enabled: null
+            latte:
+                enabled: null
             streamWrapper:
                 enabled: true
             composer:
@@ -422,6 +432,9 @@ parametersSchema:
                 containerNeonPaths: listOf(string())
             ])
             netteTester: structure([
+                enabled: schema(bool(), nullable())
+            ])
+            latte: structure([
                 enabled: schema(bool(), nullable())
             ])
             streamWrapper: structure([

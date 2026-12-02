@@ -161,7 +161,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 ...$this->getMethodUsagesFromReflection($node),
                 ...$this->getPropertyUsagesFromReflection($node),
                 ...$this->getConstantUsages($node->getClassReflection()),
-                ...$this->getInvokableCommandEnumUsages($node),
+                ...$this->getInvokableCommandUsages($node),
                 ...$this->getTwigComponentTemplateUsages($node),
             ];
         }
@@ -637,7 +637,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 ) {
                     $arguments = $attributeReflection->getArgumentTypes();
 
-                    if (!isset($arguments['tag']) || (!isset($arguments['defaultIndexMethod']) && !isset($arguments['defaultPriorityMethod']))) {
+                    if (!isset($arguments['tag'])) {
                         continue;
                     }
 
@@ -670,6 +670,25 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                                 new ClassMethodRef(
                                     $className,
                                     $method[0]->getValue(),
+                                    possibleDescendant: true,
+                                ),
+                            );
+                        }
+                    }
+
+                    // PriorityTaggedServiceTrait::findAndSortTaggedServices() calls getDefaultPriority() then.
+                    // An index attribute changes that name, and a locator always has an index attribute.
+                    if (
+                        !$this->isTruthyArgument($arguments, 'defaultPriorityMethod')
+                        && !$this->isTruthyArgument($arguments, 'indexAttribute')
+                        && $attributeReflection->getName() !== 'Symfony\Component\DependencyInjection\Attribute\TaggedLocator'
+                    ) {
+                        foreach ($classNames as $className) {
+                            $usages[] = new ClassMethodUsage(
+                                $usageOrigin,
+                                new ClassMethodRef(
+                                    $className,
+                                    'getDefaultPriority',
                                     possibleDescendant: true,
                                 ),
                             );
@@ -729,66 +748,27 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
 
         $isMethodCommand = false;
 
-        foreach ($methodReflection->getAttributes() as $attributeReflection) {
-            if ($attributeReflection->getName() === 'Symfony\Component\Console\Attribute\AsCommand') {
+        foreach ($methodReflection->getAttributes() as $methodAttributeReflection) {
+            if ($methodAttributeReflection->getName() === 'Symfony\Component\Console\Attribute\AsCommand') {
                 $isMethodCommand = true;
                 break;
             }
         }
 
-        if (!$isMethodCommand && !$this->isInvokableCommandMethod($node)) {
+        if (!$isMethodCommand) {
             return [];
         }
 
-        $usages = [];
+        $nativeClassReflection = $node->getClassReflection()->getNativeReflection();
+        $methodName = $methodReflection->getName();
 
-        foreach ($parameters as $parameter) {
-            $isInputValue = false;
-            $isMapInput = false;
-
-            foreach ($parameter->getAttributes() as $attributeReflection) {
-                $attributeName = $attributeReflection->getName();
-                $isInputValue = $isInputValue
-                    || $attributeName === 'Symfony\Component\Console\Attribute\Argument'
-                    || $attributeName === 'Symfony\Component\Console\Attribute\Option';
-                $isMapInput = $isMapInput || $attributeName === 'Symfony\Component\Console\Attribute\MapInput';
-            }
-
-            // enum parameters of __invoke are emitted per class, as __invoke may be inherited
-            if ($isMethodCommand && $isInputValue) {
-                foreach ($parameter->getType()->getObjectClassNames() as $parameterClassName) {
-                    $usages = [...$usages, ...$this->getBackedEnumCaseUsages($parameterClassName, $node->getClassReflection()->getNativeReflection()->getShortName())];
-                }
-            }
-
-            if (!$isMapInput) {
-                continue;
-            }
-
-            $parameterType = $parameter->getType();
-
-            if (!$parameterType->isObject()->yes()) {
-                continue;
-            }
-
-            foreach ($parameterType->getObjectClassNames() as $dtoClassName) {
-                $usages = [...$usages, ...$this->collectMapInputDtoUsages($dtoClassName)];
-            }
+        try {
+            $nativeMethod = $nativeClassReflection->getMethod($methodName);
+        } catch (ReflectionException $e) {
+            throw new LogicException("Method $methodName must exist as it was returned from InClassMethodNode. Should never happen.", 0, $e);
         }
 
-        return $usages;
-    }
-
-    private function isInvokableCommandMethod(InClassMethodNode $node): bool
-    {
-        if (!CaseInsensitiveName::equals($node->getMethodReflection()->getName(), '__invoke')) {
-            return false;
-        }
-
-        $nativeReflection = $node->getClassReflection()->getNativeReflection();
-
-        return $this->hasAttribute($nativeReflection, 'Symfony\Component\Console\Attribute\AsCommand')
-            || $nativeReflection->isSubclassOf('Symfony\Component\Console\Command\Command');
+        return $this->getCommandCodeParameterUsages($nativeMethod, $nativeClassReflection->getShortName());
     }
 
     /**
@@ -1106,10 +1086,6 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
 
         if ($this->isMethodWithCallbackConstraintAttribute($method)) {
             return 'Callback constraint method via #[Assert\Callback] attribute';
-        }
-
-        if ($this->isMethodWithInteractAttribute($method)) {
-            return 'Interact method via #[Interact] attribute';
         }
 
         if ($this->isProbablySymfonyListener($method)) {
@@ -1641,18 +1617,6 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             || $this->hasAttributeInstanceOf($method, 'Symfony\Component\Routing\Annotation\Route');
     }
 
-    private function isMethodWithInteractAttribute(ReflectionMethod $method): bool
-    {
-        $class = $method->getDeclaringClass();
-
-        // Symfony scans for #[Interact] any invokable command, even without #[AsCommand]
-        return $this->hasAttribute($method, 'Symfony\Component\Console\Attribute\Interact')
-            && (
-                $this->hasAttribute($class, 'Symfony\Component\Console\Attribute\AsCommand')
-                || $class->isSubclassOf('Symfony\Component\Console\Command\Command')
-            );
-    }
-
     private function isMethodWithCallbackConstraintAttribute(ReflectionMethod $method): bool
     {
         $declaringClassName = $method->getDeclaringClass()->getName();
@@ -1778,6 +1742,19 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             'onConsoleSignal',
             'onConsoleTerminate',
         ]);
+    }
+
+    /**
+     * TaggedIteratorArgument::__construct() ignores a falsy value, but PHPStan also returns an explicit null argument.
+     *
+     * @param array<string, Type> $arguments
+     */
+    private function isTruthyArgument(
+        array $arguments,
+        string $name,
+    ): bool
+    {
+        return isset($arguments[$name]) && $arguments[$name]->toBoolean()->isTrue()->yes();
     }
 
     /**
@@ -1952,9 +1929,11 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
     }
 
     /**
-     * @return list<ClassConstantUsage>
+     * Resolved per command class, as __invoke and #[Interact] methods may be inherited from a class that is not a command.
+     *
+     * @return list<ClassConstantUsage|ClassMethodUsage|ClassPropertyUsage>
      */
-    private function getInvokableCommandEnumUsages(InClassNode $node): array
+    private function getInvokableCommandUsages(InClassNode $node): array
     {
         $classReflection = $node->getClassReflection();
         $nativeReflection = $classReflection->getNativeReflection();
@@ -1970,22 +1949,33 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             return [];
         }
 
-        $invokeMethod = null;
+        $usages = [];
 
         foreach ($nativeReflection->getMethods() as $method) {
             if (CaseInsensitiveName::equals($method->getName(), '__invoke')) {
-                $invokeMethod = $method;
-                break;
+                $usages = [...$usages, ...$this->getCommandCodeParameterUsages($method, $nativeReflection->getShortName())];
+            }
+
+            // not limited to __invoke: a Command subclass can pass any closure to setCode(), which is bound to the command
+            if ($this->hasAttribute($method, 'Symfony\Component\Console\Attribute\Interact')) {
+                $usages[] = $this->createUsage($classReflection->getNativeMethod($method->getName()), 'Interact method via #[Interact] attribute');
             }
         }
 
-        if ($invokeMethod === null) {
-            return [];
-        }
+        return $usages;
+    }
 
+    /**
+     * @return list<ClassConstantUsage|ClassMethodUsage|ClassPropertyUsage>
+     */
+    private function getCommandCodeParameterUsages(
+        ReflectionMethod $method,
+        string $commandShortName,
+    ): array
+    {
         $usages = [];
 
-        foreach ($invokeMethod->getParameters() as $parameter) {
+        foreach ($method->getParameters() as $parameter) {
             $type = $parameter->getType();
 
             if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
@@ -1996,7 +1986,11 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 || $this->hasAttribute($parameter, 'Symfony\Component\Console\Attribute\Option');
 
             if ($isInputValue) {
-                $usages = [...$usages, ...$this->getBackedEnumCaseUsages($type->getName(), $nativeReflection->getShortName())];
+                $usages = [...$usages, ...$this->getBackedEnumCaseUsages($type->getName(), $commandShortName)];
+            }
+
+            if ($this->hasAttribute($parameter, 'Symfony\Component\Console\Attribute\MapInput')) {
+                $usages = [...$usages, ...$this->collectMapInputDtoUsages($type->getName())];
             }
         }
 

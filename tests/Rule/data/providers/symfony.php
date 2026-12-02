@@ -78,6 +78,13 @@ class UserCommands {
         return 0;
     }
 
+    #[AsCommand(name: 'app:user-import-optional')]
+    public function importOptional(
+        #[\Symfony\Component\Console\Attribute\MapInput] ?MethodCommandOptionalInput $input,
+    ): int {
+        return 0;
+    }
+
     public function notACommand(MethodCommandUnusedMode $mode, #[\Symfony\Component\Console\Attribute\MapInput] MethodCommandUnusedInput $input): void {} // error: Unused Symfony\UserCommands::notACommand
 }
 
@@ -101,6 +108,11 @@ class MethodCommandInput {
 
     #[Interact]
     public function askFile(): void {}
+}
+
+class MethodCommandOptionalInput {
+    #[\Symfony\Component\Console\Attribute\Argument]
+    public string $file;
 }
 
 class MethodCommandUnusedInput {
@@ -345,6 +357,44 @@ interface TaggedInterface {
     public function getKey(): string;
 }
 
+class SomeController4 {
+
+    #[Route('/implicit-priority', name: 'implicit_priority')]
+    public function getAction(
+        #[TaggedIterator(ImplicitPriorityInterface::class)]
+        $iterator,
+        #[TaggedIterator(IndexedPriorityInterface::class, indexAttribute: 'key')]
+        $indexedIterator,
+        #[TaggedLocator(LocatorPriorityInterface::class)]
+        $locator
+    ): void {
+    }
+
+}
+
+interface ImplicitPriorityInterface {}
+
+class ImplicitPriorityHandler implements ImplicitPriorityInterface {
+    public static function getDefaultPriority(): int { return 10; }
+    public static function getPriority(): int { return 10; } // error: Unused Symfony\ImplicitPriorityHandler::getPriority
+}
+
+interface IndexedPriorityInterface {}
+
+class IndexedPriorityHandler implements IndexedPriorityInterface {
+    public static function getDefaultPriority(): int { return 10; } // error: Unused Symfony\IndexedPriorityHandler::getDefaultPriority
+}
+
+interface LocatorPriorityInterface {}
+
+class LocatorPriorityHandler implements LocatorPriorityInterface {
+    public static function getDefaultPriority(): int { return 10; } // error: Unused Symfony\LocatorPriorityHandler::getDefaultPriority
+}
+
+class UntaggedPriorityHandler {
+    public static function getDefaultPriority(): int { return 10; } // error: Unused Symfony\UntaggedPriorityHandler::getDefaultPriority
+}
+
 #[Autoconfigure(constructor: 'create')]
 class AutoconfiguredFactory {
     public static function create(): self {
@@ -417,6 +467,57 @@ class ExtendedImportCommand extends Command {
         echo $input->source;
         return 0;
     }
+}
+
+class InheritedInvokeInput {
+    #[\Symfony\Component\Console\Attribute\Argument]
+    public string $file;
+
+    #[Interact]
+    public function askFile(): void {}
+}
+
+abstract class InheritedInvokeMapInputParent {
+    public function __invoke(
+        #[\Symfony\Component\Console\Attribute\MapInput] InheritedInvokeInput $input,
+    ): int {
+        return 0;
+    }
+}
+
+#[AsCommand(name: 'app:import-inherited')]
+class InheritedInvokeMapInputCommand extends InheritedInvokeMapInputParent {
+}
+
+class NotACommandInvokeInput {
+    #[\Symfony\Component\Console\Attribute\Argument]
+    public string $file; // error: Property Symfony\NotACommandInvokeInput::$file is never read // error: Property Symfony\NotACommandInvokeInput::$file is never written
+}
+
+abstract class NotACommandInvokeParent {
+    public function __invoke(
+        #[\Symfony\Component\Console\Attribute\MapInput] NotACommandInvokeInput $input,
+    ): int {
+        return 0;
+    }
+}
+
+abstract class InheritedInteractParent {
+    public function __invoke(): int {
+        return 0;
+    }
+
+    #[Interact]
+    public function askInherited(): void {}
+}
+
+#[AsCommand('app:inherited-interact')]
+class InheritedInteractCommand extends InheritedInteractParent {
+}
+
+abstract class NotACommandInteractParent {
+    #[Interact]
+    public function askNothing(): void {} // error: Unused Symfony\NotACommandInteractParent::askNothing
 }
 
 class OrphanedInput {
