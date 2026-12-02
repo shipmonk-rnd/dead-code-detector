@@ -336,7 +336,7 @@ class LabelledController {
 }
 
 class SegmentDto {
-    public function setName(string $name): void {} // typed only by RouteDto::$segments @var
+    public function setName(string $name): void {} // typed only by RouteDto::$segments @var; Symfony reads it only when framework.property_info.with_constructor_extractor is off, marked as used in both modes
 }
 
 class RouteDto {
