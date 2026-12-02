@@ -19,6 +19,10 @@ jobs:
                         args: -c devTools/phpstan.neon
                         php: 8.2
                     -
+                        repo: pdepend/pdepend
+                    -
+                        repo: phpmd/phpmd
+                    -
                         repo: shipmonk-rnd/doctrine-mysql-index-hints
                     -
                         repo: shipmonk-rnd/doctrine-two-phase-migrations
