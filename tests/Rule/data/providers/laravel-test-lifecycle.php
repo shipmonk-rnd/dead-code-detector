@@ -2,6 +2,8 @@
 
 namespace LaravelTestLifecycle;
 
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Foundation\Testing\WithFaker;
@@ -126,7 +128,7 @@ class NotATestCase
     }
 }
 
-// --- Properties read through property_exists() ---
+// --- Properties read through property_exists(), each only by the traits that read it ---
 
 class DatabaseSettingsTest extends TestCase
 {
@@ -142,16 +144,87 @@ class DatabaseSettingsTest extends TestCase
 
     protected bool $dropTypes = true;
 
-    protected array $tablesToTruncate = ['users'];
-
-    protected array $exceptTables = ['migrations'];
-
-    protected array $connectionsToTruncate = ['mysql'];
+    protected array $tablesToTruncate = ['users']; // error: Property LaravelTestLifecycle\DatabaseSettingsTest::$tablesToTruncate is never read
 
     // property names are case-sensitive, unlike the hook methods above
     protected bool $Seed = true; // error: Property LaravelTestLifecycle\DatabaseSettingsTest::$Seed is never read
 
     protected string $notReadByLaravel = ''; // error: Property LaravelTestLifecycle\DatabaseSettingsTest::$notReadByLaravel is never read
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+class TruncationSettingsTest extends TestCase
+{
+    use DatabaseTruncation;
+
+    protected array $connectionsToTruncate = ['mysql'];
+
+    protected array $tablesToTruncate = ['users'];
+
+    protected array $exceptTables = ['migrations'];
+
+    protected bool $seed = true; // read by CanConfigureMigrationCommands, which DatabaseTruncation uses
+
+    protected array $connectionsToTransact = ['mysql']; // error: Property LaravelTestLifecycle\TruncationSettingsTest::$connectionsToTransact is never read
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+class TransactionSettingsTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    protected array $connectionsToTransact = ['mysql'];
+
+    protected bool $seed = true; // error: Property LaravelTestLifecycle\TransactionSettingsTest::$seed is never read
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+class NoDatabaseTraitTest extends TestCase
+{
+    protected bool $seed = true; // error: Property LaravelTestLifecycle\NoDatabaseTraitTest::$seed is never read
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+// --- Settings of a base class count when a subclass uses the trait ---
+
+abstract class SeededBaseTest extends TestCase
+{
+    protected bool $seed = true;
+
+    public function createApplication(): \Illuminate\Foundation\Application
+    {
+        return new \Illuminate\Foundation\Application();
+    }
+}
+
+class SeededTest extends SeededBaseTest
+{
+    use RefreshDatabase;
+}
+
+// --- Laravel reads a setting with $this->{$name}, which gives null for a static property ---
+
+class StaticSettingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected static bool $seed = true; // error: Property LaravelTestLifecycle\StaticSettingTest::$seed is never read
 
     public function createApplication(): \Illuminate\Foundation\Application
     {
@@ -236,6 +309,7 @@ trait SeedsByDefault
 
 class TraitSettingTest extends TestCase
 {
+    use RefreshDatabase;
     use SeedsByDefault;
 
     public function createApplication(): \Illuminate\Foundation\Application

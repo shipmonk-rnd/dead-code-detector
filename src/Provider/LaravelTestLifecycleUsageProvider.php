@@ -7,11 +7,13 @@ use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Node\InClassNode;
 use PHPStan\Reflection\ClassReflection;
-use ReflectionProperty;
+use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
-use function in_array;
+use function array_keys;
 use function strrpos;
 use function substr;
 
@@ -21,25 +23,17 @@ use function substr;
  *
  * @see \Illuminate\Foundation\Testing\Concerns\InteractsWithTestCaseLifecycle::setUpTraits()
  */
-final class LaravelTestLifecycleUsageProvider extends ReflectionBasedMemberUsageProvider implements ActivatableUsageProvider
+final class LaravelTestLifecycleUsageProvider implements ActivatableUsageProvider
 {
 
     /**
      * Vendor-declared ones, such as mockConsoleOutput or defaultHeaders, are left to VendorUsageProvider.
-     *
-     * @see \Illuminate\Foundation\Testing\RefreshDatabase::connectionsToTransact()
-     * @see \Illuminate\Foundation\Testing\DatabaseTruncation
-     * @see \Illuminate\Foundation\Testing\Traits\CanConfigureMigrationCommands
      */
-    private const REFLECTED_PROPERTIES = [
-        'connectionsToTransact',
-        'connectionsToTruncate',
-        'tablesToTruncate',
-        'exceptTables',
-        'seed',
-        'seeder',
-        'dropViews',
-        'dropTypes',
+    private const PROPERTIES_READ_BY_TRAIT = [
+        'Illuminate\Foundation\Testing\DatabaseTransactions' => ['connectionsToTransact'],
+        'Illuminate\Foundation\Testing\DatabaseTruncation' => ['connectionsToTruncate', 'tablesToTruncate', 'exceptTables'],
+        'Illuminate\Foundation\Testing\RefreshDatabase' => ['connectionsToTransact'],
+        'Illuminate\Foundation\Testing\Traits\CanConfigureMigrationCommands' => ['seed', 'seeder', 'dropViews', 'dropTypes'],
     ];
 
     private readonly bool $enabled;
@@ -59,44 +53,44 @@ final class LaravelTestLifecycleUsageProvider extends ReflectionBasedMemberUsage
         Scope $scope,
     ): array
     {
-        $usages = parent::getUsages($node, $scope);
-
-        if ($node instanceof InClassNode) { // @phpstan-ignore phpstanApi.instanceofAssumption
-            $usages = [...$usages, ...$this->getHookUsages($node->getClassReflection())];
+        if (!$node instanceof InClassNode) { // @phpstan-ignore phpstanApi.instanceofAssumption
+            return [];
         }
 
-        return $usages;
-    }
+        $classReflection = $node->getClassReflection();
 
-    protected function shouldMarkPropertyAsRead(ReflectionProperty $property): ?VirtualUsageData
-    {
-        if (!in_array($property->getName(), self::REFLECTED_PROPERTIES, true)) {
-            return null; // property names are case-sensitive, unlike the method names above
-        }
-
-        if (!$property->getDeclaringClass()->isSubclassOf('Illuminate\Foundation\Testing\TestCase')) {
-            return null;
-        }
-
-        return VirtualUsageData::withNote('Laravel test database setting read via property_exists()');
-    }
-
-    /**
-     * @return list<ClassMethodUsage>
-     */
-    private function getHookUsages(ClassReflection $classReflection): array
-    {
-        // setUpTraits() reads the traits of static::class, so only a concrete test case calls the hooks.
-        // The hook can be declared in any ancestor; DeadCodeRule resolves the usage to the declaration.
+        // Laravel works with the traits of the test case that runs, so only a concrete test case is relevant.
+        // The member can be declared in any ancestor or trait; DeadCodeRule resolves the usage to the declaration.
         if ($classReflection->isAbstract() || !$classReflection->is('Illuminate\Foundation\Testing\TestCase')) {
             return [];
         }
 
-        $usages = [];
+        $traitNames = [];
 
         foreach ($classReflection->getTraits(recursive: true) as $trait) {
+            $traitNames[] = $trait->getName();
+        }
+
+        return [
+            ...$this->getHookUsages($classReflection, $traitNames),
+            ...$this->getPropertyUsages($classReflection, $traitNames),
+        ];
+    }
+
+    /**
+     * @param list<string> $traitNames
+     * @return list<ClassMethodUsage>
+     */
+    private function getHookUsages(
+        ClassReflection $classReflection,
+        array $traitNames,
+    ): array
+    {
+        $usages = [];
+
+        foreach ($traitNames as $traitName) {
             foreach (['setUp', 'tearDown'] as $prefix) {
-                $methodName = $prefix . $this->getClassBasename($trait->getName());
+                $methodName = $prefix . $this->getClassBasename($traitName);
 
                 if (!$classReflection->hasNativeMethod($methodName)) {
                     continue;
@@ -111,6 +105,44 @@ final class LaravelTestLifecycleUsageProvider extends ReflectionBasedMemberUsage
                     new ClassMethodRef($classReflection->getName(), $methodName, possibleDescendant: false),
                 );
             }
+        }
+
+        return $usages;
+    }
+
+    /**
+     * @param list<string> $traitNames
+     * @return list<ClassPropertyUsage>
+     */
+    private function getPropertyUsages(
+        ClassReflection $classReflection,
+        array $traitNames,
+    ): array
+    {
+        $propertyNames = [];
+
+        foreach ($traitNames as $traitName) {
+            foreach (self::PROPERTIES_READ_BY_TRAIT[$traitName] ?? [] as $propertyName) {
+                $propertyNames[$propertyName] = true;
+            }
+        }
+
+        $usages = [];
+
+        foreach (array_keys($propertyNames) as $propertyName) {
+            if (!$classReflection->hasNativeProperty($propertyName)) {
+                continue;
+            }
+
+            if ($classReflection->getNativeProperty($propertyName)->isStatic()) {
+                continue; // Laravel reads it as $this->{$name}, which gives null for a static property
+            }
+
+            $usages[] = new ClassPropertyUsage(
+                UsageOrigin::createVirtual($this, VirtualUsageData::withNote('Laravel test database setting read via property_exists()')),
+                new ClassPropertyRef($classReflection->getName(), $propertyName, possibleDescendant: false),
+                AccessType::READ,
+            );
         }
 
         return $usages;
