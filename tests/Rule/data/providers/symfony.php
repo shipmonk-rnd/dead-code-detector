@@ -57,6 +57,8 @@ class CreateUserCommand extends Command {
 
 class UserCommands {
 
+    public function __construct() {}
+
     #[AsCommand(name: 'app:update-user')]
     public function update() {
     }
@@ -84,6 +86,12 @@ class UserCommands {
     ): int {
         return 0;
     }
+
+    #[Interact]
+    public function askUser() {
+    }
+
+    public function dead() {} // error: Unused Symfony\UserCommands::dead
 
     public function notACommand(MethodCommandUnusedMode $mode, #[\Symfony\Component\Console\Attribute\MapInput] MethodCommandUnusedInput $input): void {} // error: Unused Symfony\UserCommands::notACommand
 }
@@ -135,6 +143,78 @@ class InheritedInvokeCommand extends InheritedInvokeParent {
 
 enum InheritedInvokeMode: string {
     case On = 'on';
+}
+
+abstract class MethodCommandsParent {
+
+    public function __construct() {}
+
+    #[Interact]
+    public function askParent() {}
+}
+
+class ChildMethodCommands extends MethodCommandsParent {
+
+    #[AsCommand(name: 'app:child')]
+    public function run() {}
+}
+
+abstract class InheritedMethodCommandParent {
+
+    public function __construct() {} // error: Unused Symfony\InheritedMethodCommandParent::__construct
+
+    #[AsCommand(name: 'app:inherited-method')]
+    public function run() {}
+}
+
+class InheritedMethodCommand extends InheritedMethodCommandParent {
+
+    public function __construct() {}
+
+    #[Interact]
+    public function askChild() {}
+}
+
+class PrivateMethodCommand {
+
+    public function __construct() {} // error: Unused Symfony\PrivateMethodCommand::__construct
+
+    #[AsCommand(name: 'app:private')]
+    private function run() {} // the autoconfiguration reads only public methods
+
+    #[Interact]
+    public function ask() {} // error: Unused Symfony\PrivateMethodCommand::ask
+}
+
+class ConstructorAsCommand {
+
+    #[AsCommand(name: 'app:constructor')]
+    public function __construct() {}
+
+    #[Interact]
+    public function ask() {} // error: Unused Symfony\ConstructorAsCommand::ask
+}
+
+class MethodCommandWithPlainInvoke {
+
+    #[AsCommand(name: 'app:with-plain-invoke')]
+    public function run() {}
+
+    public function __invoke(#[\Symfony\Component\Console\Attribute\Argument] PlainInvokeMode $mode): int { // not a command without a class-level #[AsCommand]
+        return 0;
+    }
+}
+
+enum PlainInvokeMode: string {
+    case On = 'on'; // error: Unused Symfony\PlainInvokeMode::On
+}
+
+class NotACommand {
+
+    public function __construct() {} // error: Unused Symfony\NotACommand::__construct
+
+    #[Interact]
+    public function askUser() {} // error: Unused Symfony\NotACommand::askUser
 }
 
 class LegacyNamedCommand extends Command { // no #[AsCommand], name passed to parent constructor
