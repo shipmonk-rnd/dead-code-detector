@@ -769,51 +769,41 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         self::assertSame(file_get_contents($expectedOutputFile), $this->trimFgColors($writtenOutput), "Output does not match expected: $expectedOutputFile");
     }
 
-    public function testFilterOutUnmatchedInlineIgnores(): void
+    public function testDeprecatedFilterOutUnmatchedInlineIgnoresFormatterPassesErrorsThrough(): void
     {
-        $file = __DIR__ . '/data/partial-analysis/inline-ignore.php';
+        $analysisResult = $this->createAnalysisResult([]);
+        $output = $this->createOutput();
 
-        $originalArgv = $_SERVER['argv'] ?? [];
+        $wrappedFormatter = $this->createMock(ErrorFormatter::class);
+        $wrappedFormatter->expects(self::once())
+            ->method('formatErrors')
+            ->with(self::identicalTo($analysisResult), self::identicalTo($output))
+            ->willReturn(1);
 
-        try {
-            // simulate partial analysis (file path in argv)
-            $_SERVER['argv'] = ['phpstan', 'analyse', $file];
+        $container = $this->createMock(Container::class);
+        $container->expects(self::once())
+            ->method('getService')
+            ->with('errorFormatter.table')
+            ->willReturn($wrappedFormatter);
 
-            $analyserErrors = $this->gatherAnalyserErrors([$file]);
-            $receivedErrors = null;
+        $formatter = new FilterOutUnmatchedInlineIgnoresFormatter($container, 'table');
 
-            $wrappedFormatter = $this->createMock(ErrorFormatter::class);
-            $wrappedFormatter->expects(self::once())
-                ->method('formatErrors')
-                ->willReturnCallback(static function (AnalysisResult $result) use (&$receivedErrors): int {
-                    $receivedErrors = $result->getFileSpecificErrors();
-                    return 0;
-                });
+        $unusedDiagnoseOutput = $this->createOutput();
+        $unusedDiagnoseOutput->expects(self::never())->method('writeLineFormatted');
+        $formatter->print($unusedDiagnoseOutput);
 
-            $container = $this->createMock(Container::class);
-            $container->expects(self::once())
-                ->method('getService')
-                ->with('errorFormatter.table')
-                ->willReturn($wrappedFormatter);
+        self::assertSame(1, $formatter->formatErrors($analysisResult, $output));
 
-            $output = $this->createOutput();
+        $writtenDiagnoseOutput = '';
+        $diagnoseOutput = $this->createOutput();
+        $diagnoseOutput->method('writeLineFormatted')
+            ->willReturnCallback(static function (string $line) use (&$writtenDiagnoseOutput): void {
+                $writtenDiagnoseOutput .= $line . "\n";
+            });
+        $formatter->print($diagnoseOutput);
 
-            $formatter = new FilterOutUnmatchedInlineIgnoresFormatter(
-                $container,
-                'table',
-                [DeadCodeRule::IDENTIFIER_METHOD],
-            );
-
-            $formatter->formatErrors($this->createAnalysisResult($analyserErrors), $output);
-
-            self::assertNotNull($receivedErrors);
-            self::assertCount(2, $receivedErrors);
-            self::assertSame('No error with identifier invalid.ignore is reported on line 5.', $receivedErrors[0]->getMessage());
-            self::assertSame('Unused Filtering\Example::FOO2', $receivedErrors[1]->getMessage());
-
-        } finally {
-            $_SERVER['argv'] = $originalArgv;
-        }
+        self::assertStringContainsString("Error format 'filterOutUnmatchedInlineIgnoresDuringPartialAnalysis' is deprecated", $writtenDiagnoseOutput);
+        self::assertStringContainsString("Use the 'table' error format directly.", $writtenDiagnoseOutput);
     }
 
     /**

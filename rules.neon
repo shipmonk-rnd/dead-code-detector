@@ -4,9 +4,10 @@ services:
 
     errorFormatter.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
         class: ShipMonk\PHPStan\DeadCode\Formatter\FilterOutUnmatchedInlineIgnoresFormatter
+        tags:
+            - phpstan.diagnoseExtension
         arguments:
             wrappedFormatter: %shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis.wrappedErrorFormatter%
-            identifiers: %shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis.identifiers%
 
     -
         class: ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage
@@ -343,14 +344,9 @@ parameters:
                 enabled: false
         debug:
             usagesOf: []
-        filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
+        filterOutUnmatchedInlineIgnoresDuringPartialAnalysis: # deprecated, the formatter only passes the errors to the wrapped formatter
             wrappedErrorFormatter: table
-            identifiers:
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_METHOD
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_CONSTANT
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_ENUM_CASE
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_PROPERTY_NEVER_READ
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_PROPERTY_NEVER_WRITTEN
+            identifiers: [] # unused
 
 expandRelativePaths:
     - '[parameters][shipmonkDeadCode][usageProviders][symfony][configDir]'
