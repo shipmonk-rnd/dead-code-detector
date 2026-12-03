@@ -541,9 +541,6 @@ If you set up `editorUrl` [parameter](https://phpstan.org/user-guide/output-form
 - Dead code detection can be reliable executed only on full codebase, thus it gets autodisabled during partial analysis (when only files are passed to PHPStan analysis)
   - PHPStan does not report the inline ignores of dead code errors (e.g. `// @phpstan-ignore shipmonk.deadMethod`) as unmatched in such analysis
 
-> [!NOTE]
-> PHPStan 2.3.6 and newer do not report those false positives. You do not need the formatter there.
-
 ## Future scope:
 - Dead class detection
 - Dead parameters detection
