@@ -185,9 +185,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                         foreach ($this->usageCacheStorage->unpack($hash, $file) as $collectedUsage) {
                             $memberUsage = $collectedUsage->getUsage();
                             $className = $memberUsage->getMemberRef()->getClassName();
-                            $memberName = $memberUsage->getMemberRef()->getMemberName();
 
                             if ($className === null) {
+                                $memberName = $memberUsage->getMemberRef()->getMemberName();
                                 $memberType = $memberUsage->getMemberType()->value;
                                 $normalizedMemberNameOrAny = $memberName === null
                                     ? DebugUsagePrinter::ANY_MEMBER
