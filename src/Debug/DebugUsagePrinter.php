@@ -27,7 +27,6 @@ use function explode;
 use function implode;
 use function ltrim;
 use function next;
-use function reset;
 use function sprintf;
 use function str_contains;
 use function str_repeat;
@@ -46,7 +45,7 @@ final class DebugUsagePrinter
     /**
      * memberKey => usage info
      *
-     * @var array<string, array{typename: string, memberType: MemberType, accessType: AccessType, analysed?: bool, usages?: list<CollectedUsage>, eliminationPath?: array<string, non-empty-list<ClassMemberUsage>>, neverReported?: value-of<NeverReportedReason>}>
+     * @var array<string, array{typename: string, memberType: MemberType, accessType: AccessType, analysed?: bool, usages?: list<CollectedUsage>, eliminationPath?: array<string, ClassMemberUsage>, neverReported?: value-of<NeverReportedReason>}>
      */
     private array $debugMembers;
 
@@ -271,22 +270,21 @@ final class DebugUsagePrinter
                 $output->writeLineFormatted("|\n| <fg=green>Marked as alive at:</>");
                 $depth = 1;
 
-                foreach ($debugMember['eliminationPath'] as $fragmentKey => $fragmentUsages) {
+                foreach ($debugMember['eliminationPath'] as $fragmentKey => $fragmentUsage) {
                     if ($depth === 1) {
-                        $entrypoint = $this->outputEnhancer->getOriginReference($fragmentUsages[0]->getOrigin(), preferFileLine: false);
+                        $entrypoint = $this->outputEnhancer->getOriginReference($fragmentUsage->getOrigin(), preferFileLine: false);
                         $output->writeLineFormatted(sprintf('| <fg=gray>entry</> <fg=white>%s</>', $entrypoint));
                     }
 
-                    $usage = $this->getUsageWord($fragmentUsages[0]->getMemberType(), $fragmentUsages[0]->getAccessType());
+                    $usage = $this->getUsageWord($fragmentUsage->getMemberType(), $fragmentUsage->getAccessType());
                     $indent = str_repeat('  ', $depth) . "<fg=gray>$usage</> ";
 
-                    $nextFragmentUsages = next($debugMember['eliminationPath']);
-                    $nextFragmentFirstUsage = $nextFragmentUsages !== false ? reset($nextFragmentUsages) : null;
-                    $nextFragmentFirstUsageOrigin = $nextFragmentFirstUsage instanceof ClassMemberUsage ? $nextFragmentFirstUsage->getOrigin() : null;
+                    $nextFragmentUsage = next($debugMember['eliminationPath']);
+                    $nextFragmentUsageOrigin = $nextFragmentUsage !== false ? $nextFragmentUsage->getOrigin() : null;
 
-                    $pathFragment = $nextFragmentFirstUsageOrigin === null
+                    $pathFragment = $nextFragmentUsageOrigin === null
                         ? $this->prettyMemberKey($fragmentKey)
-                        : $this->outputEnhancer->getOriginLink($nextFragmentFirstUsageOrigin, $this->prettyMemberKey($fragmentKey));
+                        : $this->outputEnhancer->getOriginLink($nextFragmentUsageOrigin, $this->prettyMemberKey($fragmentKey));
 
                     $output->writeLineFormatted(sprintf('| %s<fg=white>%s</>', $indent, $pathFragment));
 
@@ -388,7 +386,7 @@ final class DebugUsagePrinter
     }
 
     /**
-     * @param array<string, non-empty-list<ClassMemberUsage>> $eliminationPath
+     * @param array<string, ClassMemberUsage> $eliminationPath
      */
     public function markMemberAsWhite(
         BlackMember $blackMember,
@@ -427,7 +425,7 @@ final class DebugUsagePrinter
 
     /**
      * @param list<string> $debugMembers
-     * @return array<string, array{typename: string, memberType: MemberType, accessType: AccessType, usages?: list<CollectedUsage>, eliminationPath?: array<string, non-empty-list<ClassMemberUsage>>, neverReported?: value-of<NeverReportedReason>}>
+     * @return array<string, array{typename: string, memberType: MemberType, accessType: AccessType, usages?: list<CollectedUsage>, eliminationPath?: array<string, ClassMemberUsage>, neverReported?: value-of<NeverReportedReason>}>
      */
     private function buildDebugMemberKeys(array $debugMembers): array
     {
