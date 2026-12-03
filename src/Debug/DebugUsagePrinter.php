@@ -389,6 +389,11 @@ final class DebugUsagePrinter
         }
     }
 
+    public function hasDebugMembers(): bool
+    {
+        return $this->debugMembers !== [];
+    }
+
     /**
      * @param array<string, ClassMemberUsage> $eliminationPath
      */
