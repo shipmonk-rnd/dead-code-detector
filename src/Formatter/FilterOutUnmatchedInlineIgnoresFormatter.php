@@ -3,45 +3,26 @@
 namespace ShipMonk\PHPStan\DeadCode\Formatter;
 
 use LogicException;
-use PHPStan\Analyser\Error;
 use PHPStan\Command\AnalysisResult;
 use PHPStan\Command\ErrorFormatter\ErrorFormatter;
 use PHPStan\Command\Output;
 use PHPStan\DependencyInjection\Container;
 use PHPStan\DependencyInjection\MissingServiceException;
-use function str_contains;
-use function str_ends_with;
+use PHPStan\Diagnose\DiagnoseExtension;
 
 /**
- * This formatter solves the following issue https://github.com/phpstan/phpstan/issues/12328
+ * @deprecated PHPStan 2.3.6 does not report unmatched inline ignores during partial analysis (https://github.com/phpstan/phpstan/issues/12328), so this formatter only passes the errors to the wrapped formatter
  */
-final class FilterOutUnmatchedInlineIgnoresFormatter implements ErrorFormatter
+final class FilterOutUnmatchedInlineIgnoresFormatter implements ErrorFormatter, DiagnoseExtension
 {
 
-    private readonly ErrorFormatter $originalFormatter;
+    private bool $used = false;
 
-    /**
-     * @var list<string>
-     */
-    private readonly array $identifiers;
-
-    /**
-     * @param list<string> $identifiers
-     */
     public function __construct(
-        Container $container,
-        string $wrappedFormatter,
-        array $identifiers,
+        private readonly Container $container,
+        private readonly string $wrappedFormatter,
     )
     {
-        try {
-            /** @var ErrorFormatter $formatter */
-            $formatter = $container->getService('errorFormatter.' . $wrappedFormatter);
-            $this->originalFormatter = $formatter;
-        } catch (MissingServiceException $e) {
-            throw new LogicException('Invalid error formatter given: ' . $wrappedFormatter, 0, $e);
-        }
-        $this->identifiers = $identifiers;
     }
 
     public function formatErrors(
@@ -49,59 +30,36 @@ final class FilterOutUnmatchedInlineIgnoresFormatter implements ErrorFormatter
         Output $output,
     ): int
     {
-        if (!$this->isPartialAnalysis()) {
-            return $this->originalFormatter->formatErrors($analysisResult, $output);
-        }
+        $this->used = true;
 
-        $modifiedAnalysisResult = $analysisResult->withFileSpecificErrors(
-            $this->filterErrors($analysisResult->getFileSpecificErrors()),
-        );
-
-        return $this->originalFormatter->formatErrors($modifiedAnalysisResult, $output);
+        return $this->getWrappedFormatter()->formatErrors($analysisResult, $output);
     }
 
     /**
-     * @param list<Error> $errors
-     * @return list<Error>
+     * PHPStan calls this with -vvv after formatErrors(), and writes it to stderr, so it does not break machine-readable output
      */
-    private function filterErrors(array $errors): array
+    public function print(Output $output): void
     {
-        $result = [];
-        foreach ($errors as $error) {
-            if (
-                $error->getIdentifier() === 'ignore.unmatchedIdentifier'
-                && $this->isDeadCodeIdentifier($error->getMessage())
-            ) {
-                continue;
-            }
-
-            $result[] = $error;
+        if (!$this->used) {
+            return;
         }
 
-        return $result;
+        $output->writeLineFormatted('');
+        $output->writeLineFormatted("<fg=yellow>Error format 'filterOutUnmatchedInlineIgnoresDuringPartialAnalysis' is deprecated and has no effect since PHPStan 2.3.6. Use the '{$this->wrappedFormatter}' error format directly.</>");
     }
 
-    private function isDeadCodeIdentifier(string $message): bool
+    /**
+     * Resolved lazily: the diagnose extension tag creates this service in every -vvv run, also when another formatter is used
+     */
+    private function getWrappedFormatter(): ErrorFormatter
     {
-        foreach ($this->identifiers as $identifier) {
-            if (str_contains($message, $identifier)) {
-                return true;
-            }
+        try {
+            /** @var ErrorFormatter $formatter */
+            $formatter = $this->container->getService('errorFormatter.' . $this->wrappedFormatter);
+            return $formatter;
+        } catch (MissingServiceException $e) {
+            throw new LogicException('Invalid error formatter given: ' . $this->wrappedFormatter, 0, $e);
         }
-        return false;
-    }
-
-    private function isPartialAnalysis(): bool
-    {
-        /** @var array<string> $argv */
-        $argv = $_SERVER['argv'] ?? [];
-        foreach ($argv as $arg) {
-            if (str_ends_with($arg, '.php')) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
 }

@@ -66,6 +66,7 @@ parameters:
 - `#[AsSchedule]`, `#[AsCronTask]`, `#[AsPeriodicTask]`
 - `#[AutoconfigureTag('doctrine.event_listener')]`, `#[Autoconfigure(constructor:)]`, `#[Autoconfigure(calls:)]`, `#[AutowireCallable]`
 - `defaultIndexMethod` and `defaultPriorityMethod` in `#[AutowireLocator]`, `#[AutowireIterator]`, `#[TaggedIterator]`, `#[TaggedLocator]`
+- implicit `getDefaultPriority` of services in `#[AutowireIterator]` and `#[TaggedIterator]`
 - Workflow event listener attributes: `#[AsAnnounceListener]`, ...
 - `EventSubscriberInterface::getSubscribedEvents`
 - `onKernelResponse`, `onKernelRequest`, etc
@@ -79,6 +80,7 @@ parameters:
 - `repositoryMethod` in `#[UniqueEntity]` attribute
 - lifecycle event attributes `#[PreFlush]`, `#[PostLoad]`, ...
 - enums in `#[Column(enumType: UserStatus::class)]`
+- constructors of classes created by the DQL `NEW` operator (needs [phpstan-doctrine](https://github.com/phpstan/phpstan-doctrine) with `objectManagerLoader`)
 
 #### PHPUnit:
 - **data provider methods**
@@ -107,17 +109,28 @@ parameters:
 - `handleXxx`, `renderXxx`, `actionXxx`, `injectXxx`, `createComponentXxx`
 - `SmartObject` magic calls for `@property` annotations
 - constructors of classes instantiated by the DI container, when `shipmonkDeadCode.usageProviders.nette.containerNeonPaths` is configured (requires `nette/neon`)
+  - including statements like `App\Foo()` in service arguments and extension configs, and static factories like `App\Foo::create()`, `App\Foo::create` or `[App\Foo, create]`
+
+#### Latte:
+- View objects passed as parameters to Latte templates (including transitively referenced ones)
+  - Passed in an array to `Latte\Engine::render()`, `renderToString()`, `createTemplate()`
+  - Passed to Nette `Template::render()`, `renderToString()`, `add()`, `setParameters()` or assigned via `$template->foo = $viewModel` (also `$template->foo[] = $viewModel` and `??=`)
+- Public properties of a parameters object passed to `Latte\Engine::render()`, `renderToString()` and of typed templates extending `Nette\Bridges\ApplicationLatte\Template`
+  - Latte exposes only the properties of such object to the template, so its other methods are not marked as used
+- Properties `$user`, `$baseUrl`, `$basePath`, `$flashes`, `$control`, `$presenter` of typed templates are marked as written, because Nette fills them
+- `#[TemplateFilter]`, `#[TemplateFunction]` methods
 
 #### Nette Tester:
 - `test*` methods, `setUp`/`tearDown`, `@dataProvider` methods in `Tester\TestCase` subclasses
 
 #### Laravel:
 - Route registration — `Route::get/post/put/...()`, `resource()`, `apiResource()` with callable, string (`Controller@method`), and invokable syntax
-- Event listeners — `Event::listen()`, `Event::subscribe()`, auto-discovered listeners (`handle*`/`__invoke` with typed first param)
+- Event listeners — `Event::listen()`, `Event::subscribe()`, `EventServiceProvider::$listen` and `$subscribe`, auto-discovered listeners (`handle*`/`__invoke` with typed first param)
 - Scheduled jobs — `Schedule::job()`
 - Gates & policies — `Gate::define()`, `Gate::policy()`, `$this->authorize()` with automatic policy class resolution
 - Real-time facades — `\Facades\...` static calls mapped to the underlying class
 - Console commands, jobs, service providers, middleware, notifications, form requests, mailables, broadcast events, JSON resources, notifiable routing
+- Test cases — `setUp{Trait}`/`tearDown{Trait}` hooks called by `setUpTraits()`, database settings read via `property_exists()` (`connectionsToTransact`, `seeder`, ...)
 
 #### Eloquent:
 - Model methods — constructor, `boot`, `booted`, `casts`, `newFactory`, query scopes, relationships, attribute accessors (modern + legacy)
@@ -534,17 +547,7 @@ If you set up `editorUrl` [parameter](https://phpstan.org/user-guide/output-form
 
 ## Running PHPStan partial analysis:
 - Dead code detection can be reliable executed only on full codebase, thus it gets autodisabled during partial analysis (when only files are passed to PHPStan analysis)
-  - In such cases, PHPStan will report `No error with identifier shipmonk.deadMethod is reported on line X` [false positives](https://github.com/phpstan/phpstan/issues/12328) for every inline ignore (e.g. `// @phpstan-ignore shipmonk.deadMethod`) as those errors are no longer emitted
-  - To eliminate those false positives, use built-in formatter that filters out those errors:
-```neon
-parameters:
-    errorFormat: filterOutUnmatchedInlineIgnoresDuringPartialAnalysis
-
-    # optionally:
-    shipmonkDeadCode:
-        filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
-            wrappedErrorFormatter: table
-```
+  - PHPStan does not report the inline ignores of dead code errors (e.g. `// @phpstan-ignore shipmonk.deadMethod`) as unmatched in such analysis
 
 ## Future scope:
 - Dead class detection

@@ -24,6 +24,7 @@ use PHPStan\PhpDocParser\Lexer\Lexer;
 use PHPStan\PhpDocParser\Parser\PhpDocParser;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Testing\RuleTestCase as OriginalRuleTestCase;
+use PHPStan\Type\Doctrine\ObjectMetadataResolver;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhp;
@@ -59,7 +60,9 @@ use ShipMonk\PHPStan\DeadCode\Provider\ComposerUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\DoctrineUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\EloquentUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\EnumUsageProvider;
+use ShipMonk\PHPStan\DeadCode\Provider\LaravelTestLifecycleUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\LaravelUsageProvider;
+use ShipMonk\PHPStan\DeadCode\Provider\LatteUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\MemberUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\NetteTesterUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\NetteUsageProvider;
@@ -193,7 +196,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     private function getUsageCacheStorage(): UsageCacheStorage
     {
         if ($this->usageCacheStorage === null) {
-            $this->usageCacheStorage = new UsageCacheStorage(__DIR__ . '/../../cache', offloadCollectorData: true);
+            $this->usageCacheStorage = new UsageCacheStorage(__DIR__ . '/../../cache', offloadCollectorData: true, editorMode: false);
         }
 
         return $this->usageCacheStorage;
@@ -811,51 +814,41 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         self::assertSame("<error>Boom</error>\n\nFix listed internal errors first.\n", $writtenOutput);
     }
 
-    public function testFilterOutUnmatchedInlineIgnores(): void
+    public function testDeprecatedFilterOutUnmatchedInlineIgnoresFormatterPassesErrorsThrough(): void
     {
-        $file = __DIR__ . '/data/partial-analysis/inline-ignore.php';
+        $analysisResult = $this->createAnalysisResult([]);
+        $output = $this->createOutput();
 
-        $originalArgv = $_SERVER['argv'] ?? [];
+        $wrappedFormatter = $this->createMock(ErrorFormatter::class);
+        $wrappedFormatter->expects(self::once())
+            ->method('formatErrors')
+            ->with(self::identicalTo($analysisResult), self::identicalTo($output))
+            ->willReturn(1);
 
-        try {
-            // simulate partial analysis (file path in argv)
-            $_SERVER['argv'] = ['phpstan', 'analyse', $file];
+        $container = $this->createMock(Container::class);
+        $container->expects(self::once())
+            ->method('getService')
+            ->with('errorFormatter.table')
+            ->willReturn($wrappedFormatter);
 
-            $analyserErrors = $this->gatherAnalyserErrors([$file]);
-            $receivedErrors = null;
+        $formatter = new FilterOutUnmatchedInlineIgnoresFormatter($container, 'table');
 
-            $wrappedFormatter = $this->createMock(ErrorFormatter::class);
-            $wrappedFormatter->expects(self::once())
-                ->method('formatErrors')
-                ->willReturnCallback(static function (AnalysisResult $result) use (&$receivedErrors): int {
-                    $receivedErrors = $result->getFileSpecificErrors();
-                    return 0;
-                });
+        $unusedDiagnoseOutput = $this->createOutput();
+        $unusedDiagnoseOutput->expects(self::never())->method('writeLineFormatted');
+        $formatter->print($unusedDiagnoseOutput);
 
-            $container = $this->createMock(Container::class);
-            $container->expects(self::once())
-                ->method('getService')
-                ->with('errorFormatter.table')
-                ->willReturn($wrappedFormatter);
+        self::assertSame(1, $formatter->formatErrors($analysisResult, $output));
 
-            $output = $this->createOutput();
+        $writtenDiagnoseOutput = '';
+        $diagnoseOutput = $this->createOutput();
+        $diagnoseOutput->method('writeLineFormatted')
+            ->willReturnCallback(static function (string $line) use (&$writtenDiagnoseOutput): void {
+                $writtenDiagnoseOutput .= $line . "\n";
+            });
+        $formatter->print($diagnoseOutput);
 
-            $formatter = new FilterOutUnmatchedInlineIgnoresFormatter(
-                $container,
-                'table',
-                [DeadCodeRule::IDENTIFIER_METHOD],
-            );
-
-            $formatter->formatErrors($this->createAnalysisResult($analyserErrors), $output);
-
-            self::assertNotNull($receivedErrors);
-            self::assertCount(2, $receivedErrors);
-            self::assertSame('No error with identifier invalid.ignore is reported on line 5.', $receivedErrors[0]->getMessage());
-            self::assertSame('Unused Filtering\Example::FOO2', $receivedErrors[1]->getMessage());
-
-        } finally {
-            $_SERVER['argv'] = $originalArgv;
-        }
+        self::assertStringContainsString("Error format 'filterOutUnmatchedInlineIgnoresDuringPartialAnalysis' is deprecated", $writtenDiagnoseOutput);
+        self::assertStringContainsString("Use the 'table' error format directly.", $writtenDiagnoseOutput);
     }
 
     /**
@@ -1003,7 +996,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'method-anonym' => [__DIR__ . '/data/methods/anonym.php'];
         yield 'method-enum' => [__DIR__ . '/data/methods/enum.php'];
         yield 'method-callables' => [__DIR__ . '/data/methods/callables.php'];
-        yield 'method-array-callable-dynamic-name' => [__DIR__ . '/data/methods/array-callable-dynamic-name.php', self::requiresPackage('phpstan/phpstan', '>= 2.1.54')]; // is_callable() narrowing of [$obj, $method] arrays exists since 2.1.54
+        yield 'method-array-callable-dynamic-name' => [__DIR__ . '/data/methods/array-callable-dynamic-name.php'];
         yield 'method-code' => [__DIR__ . '/data/methods/basic.php'];
         yield 'method-case-insensitive' => [__DIR__ . '/data/methods/case-insensitive.php'];
         yield 'method-static-keyword-case' => [__DIR__ . '/data/methods/static-keyword-case.php'];
@@ -1103,14 +1096,18 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'provider-phpbench' => [__DIR__ . '/data/providers/phpbench.php'];
         yield 'provider-behat' => [__DIR__ . '/data/providers/behat.php'];
         yield 'provider-doctrine' => [__DIR__ . '/data/providers/doctrine.php'];
+        yield 'provider-doctrine-dql' => [__DIR__ . '/data/providers/doctrine-dql.php'];
+        yield 'provider-doctrine-dql-nested' => [__DIR__ . '/data/providers/doctrine-dql-nested.php', self::requiresPackage('doctrine/orm', '>= 3.3')];
         yield 'provider-phpstan' => [__DIR__ . '/data/providers/phpstan.php'];
         yield 'provider-phpat' => [__DIR__ . '/data/providers/phpat.php'];
         yield 'provider-eloquent' => [__DIR__ . '/data/providers/eloquent.php'];
         yield 'provider-laravel' => [__DIR__ . '/data/providers/laravel.php'];
+        yield 'provider-laravel-test-lifecycle' => [__DIR__ . '/data/providers/laravel-test-lifecycle.php'];
         yield 'provider-blade' => [__DIR__ . '/data/providers/blade.php'];
         yield 'provider-nette' => [__DIR__ . '/data/providers/nette.php'];
         yield 'provider-nette-container' => [__DIR__ . '/data/providers/nette-container.php'];
         yield 'provider-nette-tester' => [__DIR__ . '/data/providers/nette-tester.php'];
+        yield 'provider-latte' => [__DIR__ . '/data/providers/latte.php'];
         yield 'provider-apiphpdoc' => [__DIR__ . '/data/providers/api-phpdoc.php'];
         yield 'provider-composer' => [__DIR__ . '/data/providers/composer.php'];
         yield 'provider-enum' => [__DIR__ . '/data/providers/enum.php'];
@@ -1301,6 +1298,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 __DIR__ . '/data/providers/twig-template.php',
                 __DIR__ . '/data/providers/blade.php',
                 __DIR__ . '/data/providers/symfony-ux.php',
+                __DIR__ . '/data/providers/latte.php',
             ],
         );
 
@@ -1329,6 +1327,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             ),
             new DoctrineUsageProvider(
                 $this->providersEnabled,
+                self::getContainer()->getByType(ObjectMetadataResolver::class),
             ),
             new PhpStanUsageProvider(
                 $this->providersEnabled,
@@ -1345,6 +1344,9 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 self::getContainer()->getByType(ReflectionProvider::class),
                 $this->providersEnabled,
             ),
+            new LaravelTestLifecycleUsageProvider(
+                $this->providersEnabled,
+            ),
             new BladeUsageProvider(
                 self::createReflectionProvider(),
                 $templateViewDataTraverser,
@@ -1358,6 +1360,11 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 self::getContainer()->getByType(ReflectionProvider::class),
                 $this->providersEnabled,
                 [__DIR__ . '/data/providers/nette/services.neon'],
+            ),
+            new LatteUsageProvider(
+                self::createReflectionProvider(),
+                $templateViewDataTraverser,
+                $this->providersEnabled,
             ),
             new StreamWrapperUsageProvider(
                 $this->providersEnabled,
@@ -1627,7 +1634,10 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     {
         return array_merge(
             parent::getAdditionalConfigFiles(),
-            [__DIR__ . '/data/visitors.neon'],
+            [
+                __DIR__ . '/data/visitors.neon',
+                __DIR__ . '/data/providers/doctrine/phpstan-doctrine.neon',
+            ],
         );
     }
 

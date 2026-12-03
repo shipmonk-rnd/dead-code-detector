@@ -19,6 +19,10 @@ jobs:
                         args: -c devTools/phpstan.neon
                         php: 8.2
                     -
+                        repo: pdepend/pdepend
+                    -
+                        repo: phpmd/phpmd
+                    -
                         repo: shipmonk-rnd/doctrine-mysql-index-hints
                     -
                         repo: shipmonk-rnd/doctrine-two-phase-migrations
@@ -47,7 +51,7 @@ jobs:
                 uses: actions/checkout@v6
                 with:
                     repository: ${{ matrix.repo }}
-                    token: ${{ secrets.PAT_GITHUB_CHECKOUT || github.token }}
+                    token: ${{ secrets.PAT_GITHUB_CHECKOUT || github.token }} # the default token hits the installation rate limit
 
             -
                 name: Setup PHP
@@ -66,13 +70,8 @@ jobs:
                     HEAD_REF: ${{ github.head_ref }}
                 run: |
                     composer config repositories.pr vcs "https://github.com/$HEAD_REPO"
-                    # let the detector pick its required PHPStan version even if the project pins an older one
-                    for section in require require-dev; do
-                        if jq -e --arg s "$section" '.[$s]["phpstan/phpstan"]' composer.json > /dev/null; then
-                            composer require --no-update $([ "$section" = require-dev ] && echo --dev) "phpstan/phpstan:*"
-                        fi
-                    done
-                    composer require --dev "shipmonk/dead-code-detector:dev-$HEAD_REF" --with-all-dependencies --minimal-changes
+                    # phpstan/phpstan:* overrides projects pinning older PHPStan than DCD requires; only DCD errors are checked
+                    composer require --dev "shipmonk/dead-code-detector:dev-$HEAD_REF" "phpstan/phpstan:*" --with-all-dependencies --minimal-changes
 
             -
                 name: Run analysis

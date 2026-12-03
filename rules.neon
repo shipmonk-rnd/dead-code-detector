@@ -4,15 +4,17 @@ services:
 
     errorFormatter.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
         class: ShipMonk\PHPStan\DeadCode\Formatter\FilterOutUnmatchedInlineIgnoresFormatter
+        tags:
+            - phpstan.diagnoseExtension
         arguments:
             wrappedFormatter: %shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis.wrappedErrorFormatter%
-            identifiers: %shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis.identifiers%
 
     -
         class: ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage
         arguments:
             tmpDir: %tmpDir%
             offloadCollectorData: %shipmonkDeadCode.cache.offloadCollectorData%
+            editorMode: ::is_string(%singleReflectionInsteadOfFile%)
     -
         class: ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector
     -
@@ -141,6 +143,13 @@ services:
             enabled: %shipmonkDeadCode.usageProviders.laravel.enabled%
 
     -
+        class: ShipMonk\PHPStan\DeadCode\Provider\LaravelTestLifecycleUsageProvider
+        tags:
+            - shipmonk.deadCode.memberUsageProvider
+        arguments:
+            enabled: %shipmonkDeadCode.usageProviders.laravel.enabled%
+
+    -
         class: ShipMonk\PHPStan\DeadCode\Provider\BladeUsageProvider
         tags:
             - shipmonk.deadCode.memberUsageProvider
@@ -162,6 +171,13 @@ services:
             - shipmonk.deadCode.memberUsageProvider
         arguments:
             enabled: %shipmonkDeadCode.usageProviders.netteTester.enabled%
+
+    -
+        class: ShipMonk\PHPStan\DeadCode\Provider\LatteUsageProvider
+        tags:
+            - shipmonk.deadCode.memberUsageProvider
+        arguments:
+            enabled: %shipmonkDeadCode.usageProviders.latte.enabled%
 
     -
         class: ShipMonk\PHPStan\DeadCode\Provider\StreamWrapperUsageProvider
@@ -312,6 +328,8 @@ parameters:
                 containerNeonPaths: []
             netteTester:
                 enabled: null
+            latte:
+                enabled: null
             streamWrapper:
                 enabled: true
             composer:
@@ -325,14 +343,9 @@ parameters:
                 enabled: false
         debug:
             usagesOf: []
-        filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
+        filterOutUnmatchedInlineIgnoresDuringPartialAnalysis: # deprecated, the formatter only passes the errors to the wrapped formatter
             wrappedErrorFormatter: table
-            identifiers:
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_METHOD
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_CONSTANT
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_ENUM_CASE
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_PROPERTY_NEVER_READ
-                - ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule::IDENTIFIER_PROPERTY_NEVER_WRITTEN
+            identifiers: [] # unused
 
 expandRelativePaths:
     - '[parameters][shipmonkDeadCode][usageProviders][symfony][configDir]'
@@ -414,6 +427,9 @@ parametersSchema:
                 containerNeonPaths: listOf(string())
             ])
             netteTester: structure([
+                enabled: schema(bool(), nullable())
+            ])
+            latte: structure([
                 enabled: schema(bool(), nullable())
             ])
             streamWrapper: structure([
