@@ -7,7 +7,6 @@ use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Reflection\ReflectionProvider;
-use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
@@ -34,14 +33,11 @@ final class ProvidedUsagesCollector implements Collector
      * @param list<MemberUsageExcluder> $memberUsageExcluders
      */
     public function __construct(
-        UsageCacheStorage $usageCacheStorage,
         private readonly ReflectionProvider $reflectionProvider,
         array $memberUsageProviders,
         private readonly array $memberUsageExcluders,
     )
     {
-        $this->usageCacheStorage = $usageCacheStorage;
-
         $enabledProviders = [];
         foreach ($memberUsageProviders as $provider) {
             if ($provider instanceof ActivatableUsageProvider && !$provider->isEnabled()) {
