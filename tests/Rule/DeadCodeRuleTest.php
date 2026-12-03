@@ -153,7 +153,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 $this->detectNeverReadProperties,
                 $this->detectNeverWrittenProperties,
                 !$this->emitErrorsInGroups,
-                new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null),
+                new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null, offloadCollectorDataParameterValue: null),
             );
         }
 
