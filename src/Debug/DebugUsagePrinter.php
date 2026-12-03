@@ -21,6 +21,7 @@ use ShipMonk\PHPStan\DeadCode\Output\OutputEnhancer;
 use ShipMonk\PHPStan\DeadCode\Output\TextUtils;
 use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function array_map;
+use function array_reverse;
 use function array_sum;
 use function count;
 use function explode;
@@ -48,6 +49,20 @@ final class DebugUsagePrinter
      * @var array<string, array{typename: string, memberType: MemberType, accessType: AccessType, analysed?: bool, usages?: list<CollectedUsage>, eliminationPath?: array<string, ClassMemberUsage>, neverReported?: value-of<NeverReportedReason>}>
      */
     private array $debugMembers;
+
+    /**
+     * callerKey => array<calleeKey, usage>, the one usage that the rule keeps for each edge of its usage graph
+     *
+     * @var array<string, array<string, ClassMemberUsage>>
+     */
+    private array $edgeUsages = [];
+
+    /**
+     * memberKey => first usage that makes the member an entry point
+     *
+     * @var array<string, ClassMemberUsage>
+     */
+    private array $entryUsages = [];
 
     /**
      * False until markAnalysedMembers() runs, which only happens for full (non only-files) analysis.
@@ -389,17 +404,38 @@ final class DebugUsagePrinter
         }
     }
 
-    public function hasDebugMembers(): bool
+    public function recordEdgeUsage(
+        string $callerKey,
+        string $calleeKey,
+        ClassMemberUsage $usage,
+    ): void
     {
-        return $this->debugMembers !== [];
+        if ($this->debugMembers === []) {
+            return;
+        }
+
+        $this->edgeUsages[$callerKey][$calleeKey] = $usage;
+    }
+
+    public function recordEntryUsage(
+        string $memberKey,
+        ClassMemberUsage $usage,
+    ): void
+    {
+        if ($this->debugMembers === []) {
+            return;
+        }
+
+        $this->entryUsages[$memberKey] ??= $usage;
     }
 
     /**
-     * @param array<string, ClassMemberUsage> $eliminationPath
+     * @param array<string, string|null> $callers memberKey => the member that the walk came from, null for an entry point
      */
     public function markMemberAsWhite(
         BlackMember $blackMember,
-        array $eliminationPath,
+        string $whiteMemberKey,
+        array $callers,
     ): void
     {
         if ($this->debugMembers === []) {
@@ -413,8 +449,29 @@ final class DebugUsagePrinter
                 continue;
             }
 
-            $this->debugMembers[$memberKey]['eliminationPath'] = $eliminationPath;
+            $this->debugMembers[$memberKey]['eliminationPath'] = $this->buildEliminationPath($whiteMemberKey, $callers);
         }
+    }
+
+    /**
+     * @param array<string, string|null> $callers
+     * @return array<string, ClassMemberUsage> memberKey => usage, from the entry point to the member
+     */
+    private function buildEliminationPath(
+        string $memberKey,
+        array $callers,
+    ): array
+    {
+        $path = [];
+
+        while (($callerKey = $callers[$memberKey] ?? null) !== null) {
+            $path[$memberKey] = $this->edgeUsages[$callerKey][$memberKey] ?? throw new LogicException("Usage of edge $callerKey -> $memberKey was not recorded");
+            $memberKey = $callerKey;
+        }
+
+        $path[$memberKey] = $this->entryUsages[$memberKey] ?? throw new LogicException("Usage of entry point $memberKey was not recorded");
+
+        return array_reverse($path, true);
     }
 
     /**

@@ -131,15 +131,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private array $usageGraph = [];
 
-    /**
-     * callerKey => array<calleeKey, usage>, filled only when the debug output needs it
-     *
-     * Each edge keeps one usage: the first one, or a propagating one when the edge has any.
-     *
-     * @var array<string, array<string, ClassMemberUsage>>
-     */
-    private array $debugEdgeUsages = [];
-
     public function __construct(
         private readonly DebugUsagePrinter $debugUsagePrinter,
         UsageCacheStorage $usageCacheStorage,
@@ -272,7 +263,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
-        $this->debugEdgeUsages = [];
 
         return $errors;
     }
@@ -346,11 +336,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private function processKnownCollectedUsages(iterable $knownCollectedUsages): array
     {
-        $keepUsages = $this->debugUsagePrinter->hasDebugMembers();
         /** @var array<string, true> $whiteMembers */
         $whiteMembers = [];
-        /** @var array<string, ClassMemberUsage> $debugWhiteUsages memberKey => first usage */
-        $debugWhiteUsages = [];
         /** @var list<CollectedUsage> $excludedMemberUsages */
         $excludedMemberUsages = [];
         $previousOrigin = null;
@@ -384,19 +371,13 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
                     if ($edgePropagates === null || (!$edgePropagates && $isPropagating)) {
                         $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] = $isPropagating;
-
-                        if ($keepUsages) {
-                            $this->debugEdgeUsages[$alternativeOriginKey][$alternativeMemberKey] = $memberUsage;
-                        }
+                        $this->debugUsagePrinter->recordEdgeUsage($alternativeOriginKey, $alternativeMemberKey, $memberUsage);
                     }
                 }
 
                 if ($isWhite) {
                     $whiteMembers[$alternativeMemberKey] = true;
-
-                    if ($keepUsages) {
-                        $debugWhiteUsages[$alternativeMemberKey] ??= $memberUsage;
-                    }
+                    $this->debugUsagePrinter->recordEntryUsage($alternativeMemberKey, $memberUsage);
                 }
             }
 
@@ -404,11 +385,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         $visited = [];
+        $callers = [];
         foreach (array_keys($whiteMembers) as $whiteCalleeKey) {
-            $stack = isset($debugWhiteUsages[$whiteCalleeKey]) ? [$whiteCalleeKey => $debugWhiteUsages[$whiteCalleeKey]] : null;
-            $this->markReachableAsWhite($whiteCalleeKey, $stack, $visited, true);
+            $callers[$whiteCalleeKey] = null;
+            $this->markReachableAsWhite($whiteCalleeKey, $visited, $callers, true);
         }
-        unset($visited);
+        unset($visited, $callers);
 
         foreach ($this->blackMembers as $blackMemberKey => $blackMember) {
             $neverReportedReason = $this->isNeverReportedAsDead($blackMember);
@@ -779,22 +761,20 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param non-empty-array<string, ClassMemberUsage>|null $stack callerKey => usage, null when the debug output does not need it
      * @param array<string, bool> $visited memberKey => visited with transitive walk
+     * @param array<string, string|null> $callers memberKey => the member that the walk came from, null for an entry point
      */
     private function markReachableAsWhite(
         string $callerKey,
-        ?array $stack,
         array &$visited,
+        array &$callers,
         bool $transitiveWalk,
     ): void
     {
         $callees = $this->usageGraph[$callerKey] ?? [];
 
         if (isset($this->blackMembers[$callerKey])) {
-            if ($stack !== null) {
-                $this->debugUsagePrinter->markMemberAsWhite($this->blackMembers[$callerKey], $stack);
-            }
+            $this->debugUsagePrinter->markMemberAsWhite($this->blackMembers[$callerKey], $callerKey, $callers);
 
             unset($this->blackMembers[$callerKey]);
         }
@@ -818,11 +798,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            $calleeStack = $stack === null
-                ? null
-                : array_merge($stack, [$calleeKey => $this->debugEdgeUsages[$callerKey][$calleeKey] ?? throw new LogicException('Debug usage of an edge is missing')]);
-
-            $this->markReachableAsWhite($calleeKey, $calleeStack, $visited, $shouldPropagate);
+            $callers[$calleeKey] = $callerKey;
+            $this->markReachableAsWhite($calleeKey, $visited, $callers, $shouldPropagate);
         }
     }
 
