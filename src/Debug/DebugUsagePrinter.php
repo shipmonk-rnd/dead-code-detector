@@ -353,6 +353,10 @@ final class DebugUsagePrinter
         array $alternativeKeys,
     ): void
     {
+        if ($this->debugMembers === []) {
+            return;
+        }
+
         if ($alternativeKeys === []) {
             // this can happen for references outside analysed files
             $originalRef = $collectedUsage->getUsage()->getMemberRef();
@@ -393,6 +397,10 @@ final class DebugUsagePrinter
         array $eliminationPath,
     ): void
     {
+        if ($this->debugMembers === []) {
+            return;
+        }
+
         $memberKeys = $blackMember->getMember()->toKeys($blackMember->getAccessType());
 
         foreach ($memberKeys as $memberKey) {
@@ -412,6 +420,10 @@ final class DebugUsagePrinter
         string $reason,
     ): void
     {
+        if ($this->debugMembers === []) {
+            return;
+        }
+
         $memberKeys = $blackMember->getMember()->toKeys($blackMember->getAccessType());
 
         foreach ($memberKeys as $memberKey) {
