@@ -70,7 +70,8 @@ jobs:
                     HEAD_REF: ${{ github.head_ref }}
                 run: |
                     composer config repositories.pr vcs "https://github.com/$HEAD_REPO"
-                    composer require --dev "shipmonk/dead-code-detector:dev-$HEAD_REF" --with-all-dependencies --minimal-changes
+                    # phpstan/phpstan:* overrides projects pinning older PHPStan than DCD requires; only DCD errors are checked
+                    composer require --dev "shipmonk/dead-code-detector:dev-$HEAD_REF" "phpstan/phpstan:*" --with-all-dependencies --minimal-changes
 
             -
                 name: Run analysis
