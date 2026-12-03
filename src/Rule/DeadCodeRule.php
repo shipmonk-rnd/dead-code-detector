@@ -44,7 +44,6 @@ use function array_unique;
 use function array_values;
 use function in_array;
 use function ksort;
-use function serialize;
 use function sort;
 use function str_starts_with;
 use function strcasecmp;
@@ -127,9 +126,11 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     private array $mixedClassNameUsages = [];
 
     /**
-     * callerKey => array<calleeKey, usages[]>
+     * callerKey => array<calleeKey, usage>
      *
-     * @var array<string, array<string, non-empty-list<ClassMemberUsage>>>
+     * Each edge keeps one usage: the first one, or a propagating one when the edge has any.
+     *
+     * @var array<string, array<string, ClassMemberUsage>>
      */
     private array $usageGraph = [];
 
@@ -336,7 +337,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private function processKnownCollectedUsages(array $knownCollectedUsages): array
     {
-        /** @var array<string, non-empty-list<ClassMemberUsage>> $whiteMembers */
+        /** @var array<string, ClassMemberUsage> $whiteMembers memberKey => first usage */
         $whiteMembers = [];
         /** @var list<CollectedUsage> $excludedMemberUsages */
         $excludedMemberUsages = [];
@@ -358,11 +359,15 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
             foreach ($alternativeMemberKeys as $alternativeMemberKey) {
                 foreach ($alternativeOriginKeys as $alternativeOriginKey) {
-                    $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey][] = $memberUsage;
+                    $edgeUsage = $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] ?? null;
+
+                    if ($edgeUsage === null || (!$edgeUsage->isPropagating() && $memberUsage->isPropagating())) {
+                        $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] = $memberUsage;
+                    }
                 }
 
                 if ($isWhite) {
-                    $whiteMembers[$alternativeMemberKey][] = $collectedUsage->getUsage();
+                    $whiteMembers[$alternativeMemberKey] ??= $memberUsage;
                 }
             }
 
@@ -370,8 +375,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         $visited = [];
-        foreach ($whiteMembers as $whiteCalleeKey => $usages) {
-            $this->markReachableAsWhite([$whiteCalleeKey => $usages], $visited, true);
+        foreach ($whiteMembers as $whiteCalleeKey => $usage) {
+            $this->markReachableAsWhite([$whiteCalleeKey => $usage], $visited, true);
         }
         unset($visited);
 
@@ -556,7 +561,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             throw new LogicException('Those were eliminated above, should never happen');
         }
 
-        $cacheKey = serialize([$member, $accessType]);
+        $enumCase = $member instanceof ClassConstantRef ? $member->isEnumCase()->describe() : '';
+        $descendant = $member->isPossibleDescendant() ? 'd' : '';
+        $cacheKey = "{$member->getMemberType()->value}/{$accessType->value}/{$enumCase}/{$descendant}/{$member->toHumanString()}";
 
         if (isset($this->memberAlternativesCache[$cacheKey])) {
             return $this->memberAlternativesCache[$cacheKey];
@@ -719,7 +726,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param non-empty-array<string, non-empty-list<ClassMemberUsage>> $stack callerKey => usages[]
+     * @param non-empty-array<string, ClassMemberUsage> $stack callerKey => usage
      * @param array<string, bool> $visited memberKey => visited with transitive walk
      */
     private function markReachableAsWhite(
@@ -743,8 +750,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             return;
         }
 
-        foreach ($callees as $calleeKey => $usages) {
-            $shouldPropagate = $this->shouldPropagate($usages);
+        foreach ($callees as $calleeKey => $usage) {
+            $shouldPropagate = $usage->isPropagating();
             $visitedWithPropagation = $visited[$calleeKey] ?? null; // null = not visited yet
 
             $revisitAddsNothing = match ($visitedWithPropagation) {
@@ -757,22 +764,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            $this->markReachableAsWhite(array_merge($stack, [$calleeKey => $usages]), $visited, $shouldPropagate);
+            $this->markReachableAsWhite(array_merge($stack, [$calleeKey => $usage]), $visited, $shouldPropagate);
         }
-    }
-
-    /**
-     * @param non-empty-list<ClassMemberUsage> $usages
-     */
-    private function shouldPropagate(array $usages): bool
-    {
-        foreach ($usages as $usage) {
-            if ($usage->isPropagating()) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -789,7 +782,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         $result = [];
 
-        foreach ($callees as $calleeKey => $calleeInfo) {
+        foreach ($callees as $calleeKey => $usage) {
             if (array_key_exists($calleeKey, $visitedKeys)) {
                 continue;
             }
@@ -798,7 +791,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            if (!$this->shouldPropagate($calleeInfo)) {
+            if (!$usage->isPropagating()) {
                 continue;
             }
 
@@ -831,8 +824,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            foreach ($callees as $callee => $calleeInfo) {
-                if (array_key_exists($callee, $this->blackMembers) && $this->shouldPropagate($calleeInfo)) {
+            foreach ($callees as $callee => $usage) {
+                if (array_key_exists($callee, $this->blackMembers) && $usage->isPropagating()) {
                     $deadMethodsWithCaller[$callee] = true;
                 }
             }
