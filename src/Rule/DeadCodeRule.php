@@ -32,6 +32,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
 use function array_key_exists;
 use function array_key_last;
@@ -342,6 +343,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $whiteMembers = [];
         /** @var list<CollectedUsage> $excludedMemberUsages */
         $excludedMemberUsages = [];
+        $previousOrigin = null;
+        $alternativeOriginKeys = [];
 
         foreach ($knownCollectedUsages as $collectedUsage) {
             if ($collectedUsage->isExcluded()) {
@@ -355,9 +358,14 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $isWhite = $this->isConsideredWhite($memberUsage);
 
             $alternativeMemberKeys = $this->getAlternativeMemberKeys($memberUsage->getMemberRef(), $accessType);
-            $alternativeOriginKeys = $origin->hasClassMemberRef()
-                ? $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType())
-                : [];
+
+            // usages arrive grouped by their origin, so the keys of the previous origin usually apply
+            if ($previousOrigin === null || !$this->isSameOriginMember($origin, $previousOrigin)) {
+                $alternativeOriginKeys = $origin->hasClassMemberRef()
+                    ? $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType())
+                    : [];
+                $previousOrigin = $origin;
+            }
 
             foreach ($alternativeMemberKeys as $alternativeMemberKey) {
                 foreach ($alternativeOriginKeys as $alternativeOriginKey) {
@@ -595,6 +603,17 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache[$cacheKey] = $result;
 
         return $result;
+    }
+
+    private function isSameOriginMember(
+        UsageOrigin $origin,
+        UsageOrigin $otherOrigin,
+    ): bool
+    {
+        return $origin->getMemberName() === $otherOrigin->getMemberName()
+            && $origin->getClassName() === $otherOrigin->getClassName()
+            && $origin->getMemberType() === $otherOrigin->getMemberType()
+            && $origin->getAccessType() === $otherOrigin->getAccessType();
     }
 
     /**
