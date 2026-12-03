@@ -168,43 +168,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             return [];
         }
 
-        /** @var list<CollectedUsage> $knownCollectedUsages */
-        $knownCollectedUsages = [];
-
-        $usageCollectors = [
-            MethodCallCollector::class,
-            ProvidedUsagesCollector::class,
-            ConstantFetchCollector::class,
-            PropertyAccessCollector::class,
-        ];
-
-        foreach ($usageCollectors as $usageCollector) {
-            foreach ($node->iterate($usageCollector) as $file => $usesPerFile) {
-                foreach ($usesPerFile as $hashes) {
-                    foreach ($hashes as $hash) {
-                        foreach ($this->usageCacheStorage->unpack($hash, $file) as $collectedUsage) {
-                            $memberUsage = $collectedUsage->getUsage();
-                            $className = $memberUsage->getMemberRef()->getClassName();
-
-                            if ($className === null) {
-                                $memberName = $memberUsage->getMemberRef()->getMemberName();
-                                $memberType = $memberUsage->getMemberType()->value;
-                                $normalizedMemberNameOrAny = $memberName === null
-                                    ? DebugUsagePrinter::ANY_MEMBER
-                                    : $this->getNormalizedMemberName($memberType, $memberName);
-                                $this->mixedClassNameUsages[$memberType][$normalizedMemberNameOrAny][] = $collectedUsage;
-                                continue;
-                            }
-
-                            $knownCollectedUsages[] = $collectedUsage;
-                        }
-                    }
-                }
-            }
-        }
-
-        $this->usageCacheStorage->gc();
-
         foreach ($node->iterate(ClassDefinitionCollector::class) as $file => $data) {
             foreach ($data as $typeData) {
                 $typeName = $typeData['name'];
@@ -295,6 +258,58 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         $this->debugUsagePrinter->markAnalysedMembers($this->blackMembers);
 
+        $errors = $this->processKnownCollectedUsages($this->getKnownCollectedUsages($node));
+
+        // free memory, this data can be huge and are no longer needed
+        $this->traitMembers = [];
+        $this->memberAlternativesCache = [];
+        $this->blackMembers = [];
+        $this->usageGraph = [];
+
+        return $errors;
+    }
+
+    /**
+     * Yields each usage right after unpack, so that the rule does not hold all usages at the same time.
+     *
+     * @return iterable<CollectedUsage>
+     */
+    private function getKnownCollectedUsages(CollectedDataNode $node): iterable
+    {
+        $usageCollectors = [
+            MethodCallCollector::class,
+            ProvidedUsagesCollector::class,
+            ConstantFetchCollector::class,
+            PropertyAccessCollector::class,
+        ];
+
+        foreach ($usageCollectors as $usageCollector) {
+            foreach ($node->iterate($usageCollector) as $file => $usesPerFile) {
+                foreach ($usesPerFile as $hashes) {
+                    foreach ($hashes as $hash) {
+                        foreach ($this->usageCacheStorage->unpack($hash, $file) as $collectedUsage) {
+                            $memberUsage = $collectedUsage->getUsage();
+                            $className = $memberUsage->getMemberRef()->getClassName();
+
+                            if ($className === null) {
+                                $memberName = $memberUsage->getMemberRef()->getMemberName();
+                                $memberType = $memberUsage->getMemberType()->value;
+                                $normalizedMemberNameOrAny = $memberName === null
+                                    ? DebugUsagePrinter::ANY_MEMBER
+                                    : $this->getNormalizedMemberName($memberType, $memberName);
+                                $this->mixedClassNameUsages[$memberType][$normalizedMemberNameOrAny][] = $collectedUsage;
+                                continue;
+                            }
+
+                            yield $collectedUsage;
+                        }
+                    }
+                }
+            }
+        }
+
+        $this->usageCacheStorage->gc();
+
         foreach ($this->typeDefinitions as $typeName => $typeDef) {
             $memberNamesForMixedExpand = [
                 MemberType::METHOD->value => array_keys($typeDef['methods']),
@@ -310,28 +325,18 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                     $normalizedMemberName = $this->getNormalizedMemberName($memberType, $memberName);
 
                     foreach ($this->mixedClassNameUsages[$memberType][$normalizedMemberName] ?? [] as $mixedUsage) {
-                        $knownCollectedUsages[] = $mixedUsage->concretizeMixedClassNameUsage($typeName);
+                        yield $mixedUsage->concretizeMixedClassNameUsage($typeName);
                     }
                 }
             }
         }
-
-        $errors = $this->processKnownCollectedUsages($knownCollectedUsages);
-
-        // free memory, this data can be huge and are no longer needed
-        $this->traitMembers = [];
-        $this->memberAlternativesCache = [];
-        $this->blackMembers = [];
-        $this->usageGraph = [];
-
-        return $errors;
     }
 
     /**
-     * @param list<CollectedUsage> $knownCollectedUsages
+     * @param iterable<CollectedUsage> $knownCollectedUsages
      * @return list<IdentifierRuleError>
      */
-    private function processKnownCollectedUsages(array $knownCollectedUsages): array
+    private function processKnownCollectedUsages(iterable $knownCollectedUsages): array
     {
         /** @var array<string, ClassMemberUsage> $whiteMembers memberKey => first usage */
         $whiteMembers = [];
