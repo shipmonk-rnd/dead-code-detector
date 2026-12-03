@@ -561,9 +561,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             throw new LogicException('Those were eliminated above, should never happen');
         }
 
-        $enumCase = $member instanceof ClassConstantRef ? $member->isEnumCase()->describe() : '';
-        $descendant = $member->isPossibleDescendant() ? 'd' : '';
-        $cacheKey = "{$member->getMemberType()->value}/{$accessType->value}/{$enumCase}/{$descendant}/{$member->toHumanString()}";
+        $cacheKey = $this->buildCacheKey($member, $accessType);
 
         if (isset($this->memberAlternativesCache[$cacheKey])) {
             return $this->memberAlternativesCache[$cacheKey];
@@ -595,6 +593,20 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache[$cacheKey] = $result;
 
         return $result;
+    }
+
+    /**
+     * @param ClassMemberRef<?string, ?string> $member
+     */
+    private function buildCacheKey(
+        ClassMemberRef $member,
+        AccessType $accessType,
+    ): string
+    {
+        $enumCase = $member instanceof ClassConstantRef ? $member->isEnumCase()->describe() : '';
+        $descendant = $member->isPossibleDescendant() ? 'd' : '';
+
+        return "{$member->getMemberType()->value}/{$accessType->value}/{$enumCase}/{$descendant}/{$member->toHumanString()}";
     }
 
     /**
