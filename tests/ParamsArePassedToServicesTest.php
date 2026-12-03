@@ -6,11 +6,16 @@ use PHPStan\Testing\PHPStanTestCase;
 use function array_is_list;
 use function array_merge;
 use function file_get_contents;
+use function in_array;
 use function is_array;
 use function str_contains;
 
 final class ParamsArePassedToServicesTest extends PHPStanTestCase
 {
+
+    private const DEPRECATED_PARAMETERS_WITHOUT_EFFECT = [
+        'shipmonkDeadCode.cache.offloadCollectorData',
+    ];
 
     /**
      * @return string[]
@@ -35,6 +40,10 @@ final class ParamsArePassedToServicesTest extends PHPStanTestCase
         self::assertNotFalse($neonContents);
 
         foreach ($paths as $path) {
+            if (in_array($path, self::DEPRECATED_PARAMETERS_WITHOUT_EFFECT, true)) {
+                continue;
+            }
+
             self::assertTrue(
                 str_contains($neonContents, "%$path%"),
                 'Usage of parameter %' . $path . '% not found in rules.neon. It should probably be passed to some service.',

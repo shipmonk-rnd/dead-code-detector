@@ -6,8 +6,8 @@ use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\ClassMethodsNode;
-use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
+use function array_map;
 
 /**
  * @phpstan-require-implements Collector
@@ -20,8 +20,6 @@ trait BufferedUsageCollector
      */
     private array $usages = [];
 
-    private UsageCacheStorage $usageCacheStorage;
-
     /**
      * @return non-empty-list<string>|null
      */
@@ -31,11 +29,14 @@ trait BufferedUsageCollector
     ): ?array
     {
         if ($this->usages !== [] && (!$scope->isInClass() || $node instanceof ClassMethodsNode)) { // @phpstan-ignore phpstanApi.instanceofAssumption
-            try {
-                return $this->usageCacheStorage->pack($this->usages, $scope->getFile());
-            } finally {
-                $this->usages = [];
-            }
+            $scopeFile = $scope->getFile();
+            $serializedUsages = array_map(
+                static fn (CollectedUsage $usage): string => $usage->serialize($scopeFile),
+                $this->usages,
+            );
+            $this->usages = [];
+
+            return $serializedUsages;
         }
 
         return null;
