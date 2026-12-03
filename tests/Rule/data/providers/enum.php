@@ -47,6 +47,26 @@ enum MyEnum7: string {
     case Three = 'three';
 }
 
+enum MyEnum8: string {
+    case One = 'one';
+    case Two = 'two';
+}
+
+enum MyEnum9: string {
+    case One = 'one';
+    case Two = 'two';
+}
+
+enum MyEnum10: string {
+    case One = 'one';
+    case Two = 'two';
+}
+
+enum MyEnum11: string {
+    case One = 'one';
+    case Two = 'two';
+}
+
 /**
  * @param class-string<MyEnum7> $myEnum7Class
  */
@@ -56,7 +76,8 @@ function test(
     MyEnum5 $myEnum5,
     MyEnum6 $myEnum6,
     MyEnum7 $myEnum7,
-    string $myEnum7Class
+    string $myEnum7Class,
+    MyEnum11 $myEnum11
 ): void
 {
     MyEnum0::tryFrom(1);
@@ -70,4 +91,9 @@ function test(
     $myEnum6::cases();
     $myEnum7::tryFrom('one');
     $myEnum7Class::tryFrom('three');
+
+    MyEnum8::from(...);
+    MyEnum9::tryFrom(...);
+    MyEnum10::cases(...);
+    $myEnum11->cases(...);
 }
