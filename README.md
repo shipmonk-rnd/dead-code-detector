@@ -540,6 +540,7 @@ If you set up `editorUrl` [parameter](https://phpstan.org/user-guide/output-form
 ## Running PHPStan partial analysis:
 - Dead code detection can be reliable executed only on full codebase, thus it gets autodisabled during partial analysis (when only files are passed to PHPStan analysis)
   - PHPStan does not report the inline ignores of dead code errors (e.g. `// @phpstan-ignore shipmonk.deadMethod`) as unmatched in such analysis
+- The `filterOutUnmatchedInlineIgnoresDuringPartialAnalysis` error formatter is deprecated. It has no effect since PHPStan 2.3.6, so remove it and its `shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis` parameters from your config. A future major version removes them.
 
 ## Future scope:
 - Dead class detection

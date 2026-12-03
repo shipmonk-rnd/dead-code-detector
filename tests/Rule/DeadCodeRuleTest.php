@@ -14,6 +14,7 @@ use PHPStan\Analyser\Error;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Command\AnalysisResult;
+use PHPStan\Command\ErrorFormatter\ErrorFormatter;
 use PHPStan\Command\Output;
 use PHPStan\DependencyInjection\Container;
 use PHPStan\File\SimpleRelativePathHelper;
@@ -44,6 +45,7 @@ use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Excluder\MixedUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Excluder\TestsUsageExcluder;
+use ShipMonk\PHPStan\DeadCode\Formatter\FilterOutUnmatchedInlineIgnoresFormatter;
 use ShipMonk\PHPStan\DeadCode\Formatter\RemoveDeadCodeFormatter;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
@@ -765,6 +767,28 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         $expectedOutputFile = $this->getAutoremoveOutputFilePath($file);
         self::assertFileExists($expectedOutputFile);
         self::assertSame(file_get_contents($expectedOutputFile), $this->trimFgColors($writtenOutput), "Output does not match expected: $expectedOutputFile");
+    }
+
+    public function testDeprecatedFilterOutUnmatchedInlineIgnoresFormatterPassesErrorsThrough(): void
+    {
+        $analysisResult = $this->createAnalysisResult([]);
+        $output = $this->createOutput();
+
+        $wrappedFormatter = $this->createMock(ErrorFormatter::class);
+        $wrappedFormatter->expects(self::once())
+            ->method('formatErrors')
+            ->with(self::identicalTo($analysisResult), self::identicalTo($output))
+            ->willReturn(1);
+
+        $container = $this->createMock(Container::class);
+        $container->expects(self::once())
+            ->method('getService')
+            ->with('errorFormatter.table')
+            ->willReturn($wrappedFormatter);
+
+        $formatter = new FilterOutUnmatchedInlineIgnoresFormatter($container, 'table');
+
+        self::assertSame(1, $formatter->formatErrors($analysisResult, $output));
     }
 
     /**
