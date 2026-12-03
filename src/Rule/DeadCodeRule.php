@@ -346,11 +346,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
             $memberUsage = $collectedUsage->getUsage();
             $accessType = $memberUsage->getAccessType();
+            $origin = $memberUsage->getOrigin();
             $isWhite = $this->isConsideredWhite($memberUsage);
 
             $alternativeMemberKeys = $this->getAlternativeMemberKeys($memberUsage->getMemberRef(), $accessType);
-            $alternativeOriginKeys = $memberUsage->getOrigin()->hasClassMemberRef()
-                ? $this->getAlternativeMemberKeys($memberUsage->getOrigin()->toClassMemberRef(), $memberUsage->getOrigin()->getAccessType())
+            $alternativeOriginKeys = $origin->hasClassMemberRef()
+                ? $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType())
                 : [];
 
             foreach ($alternativeMemberKeys as $alternativeMemberKey) {
@@ -1100,9 +1101,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     private function isConsideredWhite(ClassMemberUsage $memberUsage): bool
     {
-        return $memberUsage->getOrigin()->getClassName() === null // out-of-class scope
-            || $this->isAnonymousClass($memberUsage->getOrigin()->getClassName())
-            || (array_key_exists((string) $memberUsage->getOrigin()->getMemberName(), self::UNSUPPORTED_MAGIC_METHODS));
+        $origin = $memberUsage->getOrigin();
+        $originClassName = $origin->getClassName();
+
+        return $originClassName === null // out-of-class scope
+            || $this->isAnonymousClass($originClassName)
+            || (array_key_exists((string) $origin->getMemberName(), self::UNSUPPORTED_MAGIC_METHODS));
     }
 
     private function isNeverReportedAsDead(BlackMember $blackMember): ?NeverReportedReason
