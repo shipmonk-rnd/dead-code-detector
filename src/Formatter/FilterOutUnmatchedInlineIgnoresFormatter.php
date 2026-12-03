@@ -8,27 +8,21 @@ use PHPStan\Command\ErrorFormatter\ErrorFormatter;
 use PHPStan\Command\Output;
 use PHPStan\DependencyInjection\Container;
 use PHPStan\DependencyInjection\MissingServiceException;
+use PHPStan\Diagnose\DiagnoseExtension;
 
 /**
  * @deprecated PHPStan 2.3.6 does not report unmatched inline ignores during partial analysis (https://github.com/phpstan/phpstan/issues/12328), so this formatter only passes the errors to the wrapped formatter
  */
-final class FilterOutUnmatchedInlineIgnoresFormatter implements ErrorFormatter
+final class FilterOutUnmatchedInlineIgnoresFormatter implements ErrorFormatter, DiagnoseExtension
 {
 
-    private readonly ErrorFormatter $originalFormatter;
+    private bool $used = false;
 
     public function __construct(
-        Container $container,
-        string $wrappedFormatter,
+        private readonly Container $container,
+        private readonly string $wrappedFormatter,
     )
     {
-        try {
-            /** @var ErrorFormatter $formatter */
-            $formatter = $container->getService('errorFormatter.' . $wrappedFormatter);
-            $this->originalFormatter = $formatter;
-        } catch (MissingServiceException $e) {
-            throw new LogicException('Invalid error formatter given: ' . $wrappedFormatter, 0, $e);
-        }
     }
 
     public function formatErrors(
@@ -36,7 +30,36 @@ final class FilterOutUnmatchedInlineIgnoresFormatter implements ErrorFormatter
         Output $output,
     ): int
     {
-        return $this->originalFormatter->formatErrors($analysisResult, $output);
+        $this->used = true;
+
+        return $this->getWrappedFormatter()->formatErrors($analysisResult, $output);
+    }
+
+    /**
+     * PHPStan calls this with -vvv after formatErrors(), and writes it to stderr, so it does not break machine-readable output
+     */
+    public function print(Output $output): void
+    {
+        if (!$this->used) {
+            return;
+        }
+
+        $output->writeLineFormatted('');
+        $output->writeLineFormatted("<fg=yellow>Error format 'filterOutUnmatchedInlineIgnoresDuringPartialAnalysis' is deprecated and has no effect since PHPStan 2.3.6. Use the '{$this->wrappedFormatter}' error format directly.</>");
+    }
+
+    /**
+     * Resolved lazily: the diagnose extension tag creates this service in every -vvv run, also when another formatter is used
+     */
+    private function getWrappedFormatter(): ErrorFormatter
+    {
+        try {
+            /** @var ErrorFormatter $formatter */
+            $formatter = $this->container->getService('errorFormatter.' . $this->wrappedFormatter);
+            return $formatter;
+        } catch (MissingServiceException $e) {
+            throw new LogicException('Invalid error formatter given: ' . $this->wrappedFormatter, 0, $e);
+        }
     }
 
 }

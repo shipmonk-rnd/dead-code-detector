@@ -788,7 +788,22 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
         $formatter = new FilterOutUnmatchedInlineIgnoresFormatter($container, 'table');
 
+        $unusedDiagnoseOutput = $this->createOutput();
+        $unusedDiagnoseOutput->expects(self::never())->method('writeLineFormatted');
+        $formatter->print($unusedDiagnoseOutput);
+
         self::assertSame(1, $formatter->formatErrors($analysisResult, $output));
+
+        $writtenDiagnoseOutput = '';
+        $diagnoseOutput = $this->createOutput();
+        $diagnoseOutput->method('writeLineFormatted')
+            ->willReturnCallback(static function (string $line) use (&$writtenDiagnoseOutput): void {
+                $writtenDiagnoseOutput .= $line . "\n";
+            });
+        $formatter->print($diagnoseOutput);
+
+        self::assertStringContainsString("Error format 'filterOutUnmatchedInlineIgnoresDuringPartialAnalysis' is deprecated", $writtenDiagnoseOutput);
+        self::assertStringContainsString("Use the 'table' error format directly.", $writtenDiagnoseOutput);
     }
 
     /**

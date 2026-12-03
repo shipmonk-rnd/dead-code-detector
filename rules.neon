@@ -4,6 +4,8 @@ services:
 
     errorFormatter.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis:
         class: ShipMonk\PHPStan\DeadCode\Formatter\FilterOutUnmatchedInlineIgnoresFormatter
+        tags:
+            - phpstan.diagnoseExtension
         arguments:
             wrappedFormatter: %shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis.wrappedErrorFormatter%
 
