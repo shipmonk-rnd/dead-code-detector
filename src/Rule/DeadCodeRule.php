@@ -4,20 +4,17 @@ namespace ShipMonk\PHPStan\DeadCode\Rule;
 
 use LogicException;
 use PhpParser\Node;
+use PhpParser\Node\Const_;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\Stmt\Class_;
-use PhpParser\Node\Stmt\ClassConst;
-use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Param;
+use PhpParser\Node\PropertyItem;
+use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\EnumCase;
-use PhpParser\Node\Stmt\Property;
-use PhpParser\NodeFinder;
 use PHPStan\Analyser\Scope;
 use PHPStan\Command\Output;
 use PHPStan\Diagnose\DiagnoseExtension;
 use PHPStan\Node\CollectedDataNode;
-use PHPStan\Parser\Parser;
-use PHPStan\Parser\ParserErrorsException;
 use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
@@ -52,7 +49,6 @@ use function array_slice;
 use function array_unique;
 use function array_values;
 use function in_array;
-use function is_string;
 use function ksort;
 use function sort;
 use function str_starts_with;
@@ -144,15 +140,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private array $usageGraph = [];
 
-    /**
-     * file => [className => [memberType => [memberName => node to remove]]], filled lazily
-     *
-     * @var array<string, array<string, array<value-of<MemberType>, array<string, Node>>>>
-     */
-    private array $memberNodes = [];
-
     public function __construct(
-        private readonly Parser $parser,
         private readonly DebugUsagePrinter $debugUsagePrinter,
         UsageCacheStorage $usageCacheStorage,
         private readonly ClassHierarchy $classHierarchy,
@@ -186,8 +174,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         if ($node->isOnlyFilesAnalysis()) {
             return [];
         }
-
-        $this->memberNodes = [];
 
         /** @var list<CollectedUsage> $knownCollectedUsages */
         $knownCollectedUsages = [];
@@ -344,7 +330,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
-        $this->memberNodes = [];
 
         return $errors;
     }
@@ -945,11 +930,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $builder->metadata($metadata);
 
         foreach ($blackMembersGroup as $blackMember) {
-            $memberNode = $this->findMemberNode($blackMember);
-
-            if ($memberNode !== null) {
-                $builder->removeNode($memberNode, $blackMember->getFile());
-            }
+            $builder->removeNode($this->createNodeToRemove($blackMember), $blackMember->getFile());
         }
 
         sort($tips);
@@ -961,64 +942,26 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         return $builder->build();
     }
 
-    private function findMemberNode(BlackMember $blackMember): ?Node
-    {
-        $file = $blackMember->getFile();
-        $member = $blackMember->getMember();
-
-        $this->memberNodes[$file] ??= $this->indexMemberNodes($file);
-
-        return $this->memberNodes[$file][$member->getClassName()][$member->getMemberType()->value][$member->getMemberName()] ?? null;
-    }
-
     /**
-     * @return array<string, array<value-of<MemberType>, array<string, Node>>>
+     * PHPStan finds the node to remove by its class and its position in the file.
+     * The node itself does not have to come from the parsed file.
      */
-    private function indexMemberNodes(string $file): array
+    private function createNodeToRemove(BlackMember $blackMember): Node
     {
-        try {
-            $stmts = $this->parser->parseFile($file);
-        } catch (ParserErrorsException $e) {
-            return [];
-        }
+        $member = $blackMember->getMember();
+        $name = $member->getMemberName();
+        $key = $this->getTypeDefinitionKeysForMemberType($member)[0];
+        $data = $this->typeDefinitions[$member->getClassName()][$key][$name] ?? throw new LogicException("Definition of {$member->toHumanString()} not found");
+        $position = ['startFilePos' => $data['start'], 'endFilePos' => $data['end']];
 
-        $index = [];
-
-        /** @var list<ClassLike> $classLikes */
-        $classLikes = (new NodeFinder())->findInstanceOf($stmts, ClassLike::class);
-
-        foreach ($classLikes as $classLike) {
-            // PHPStan's AnonymousClassNode does not initialize namespacedName, so check isAnonymous() first
-            if (($classLike instanceof Class_ && $classLike->isAnonymous()) || $classLike->namespacedName === null) {
-                continue; // anonymous class, its members are never removed
-            }
-
-            $className = $classLike->namespacedName->toString();
-
-            foreach ($classLike->stmts as $stmt) {
-                if ($stmt instanceof ClassMethod) {
-                    $index[$className][MemberType::METHOD->value][$stmt->name->toString()] = $stmt;
-
-                    foreach ($stmt->params as $param) {
-                        if ($param->isPromoted() && $param->var instanceof Variable && is_string($param->var->name)) {
-                            $index[$className][MemberType::PROPERTY->value][$param->var->name] = $param;
-                        }
-                    }
-                } elseif ($stmt instanceof ClassConst) {
-                    foreach ($stmt->consts as $const) {
-                        $index[$className][MemberType::CONSTANT->value][$const->name->toString()] = $const;
-                    }
-                } elseif ($stmt instanceof EnumCase) {
-                    $index[$className][MemberType::CONSTANT->value][$stmt->name->toString()] = $stmt;
-                } elseif ($stmt instanceof Property) {
-                    foreach ($stmt->props as $propertyItem) {
-                        $index[$className][MemberType::PROPERTY->value][$propertyItem->name->toString()] = $propertyItem;
-                    }
-                }
-            }
-        }
-
-        return $index;
+        return match ($key) {
+            'methods' => new ClassMethod($name, [], $position),
+            'cases' => new EnumCase($name, null, [], $position),
+            'constants' => new Const_($name, new Int_(0), $position),
+            'properties' => ($data['promoted'] ?? false)
+                ? new Param(new Variable($name), attributes: $position)
+                : new PropertyItem($name, null, $position),
+        };
     }
 
     private function buildMainErrorMessages(BlackMember $blackMember): string
@@ -1146,7 +1089,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     /**
      * @param ClassMemberRef<string, ?string> $memberRef
-     * @return list<'methods'|'constants'|'cases'|'properties'>
+     * @return non-empty-list<'methods'|'constants'|'cases'|'properties'>
      */
     private function getTypeDefinitionKeysForMemberType(ClassMemberRef $memberRef): array
     {

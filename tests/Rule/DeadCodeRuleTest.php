@@ -148,7 +148,6 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
         if ($this->rule === null) {
             $this->rule = new DeadCodeRule(
-                self::getContainer()->getService('defaultAnalysisParser'), // @phpstan-ignore argument.type
                 new DebugUsagePrinter(
                     $container,
                     $this->createOutputEnhancer(),
