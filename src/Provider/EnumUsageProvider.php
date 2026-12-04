@@ -3,11 +3,14 @@
 namespace ShipMonk\PHPStan\DeadCode\Provider;
 
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PHPStan\Analyser\Scope;
+use PHPStan\Node\MethodCallableNode;
+use PHPStan\Node\StaticMethodCallableNode;
 use PHPStan\TrinaryLogic;
 use PHPStan\Type\MixedType;
 use PHPStan\Type\Type;
@@ -43,6 +46,10 @@ final class EnumUsageProvider implements ActivatableUsageProvider
         Scope $scope,
     ): array
     {
+        if ($node instanceof StaticMethodCallableNode || $node instanceof MethodCallableNode) { // @phpstan-ignore-line ignore BC promise
+            return $this->getTryFromUsages($node->getOriginalNode(), $scope);
+        }
+
         if ($node instanceof StaticCall || $node instanceof MethodCall) {
             return $this->getTryFromUsages($node, $scope);
         }
@@ -137,13 +144,13 @@ final class EnumUsageProvider implements ActivatableUsageProvider
         int $position,
     ): Type
     {
-        $args = $call->getArgs();
+        $arg = $call->getRawArgs()[$position] ?? null;
 
-        if (isset($args[$position])) {
-            return $scope->getType($args[$position]->value);
+        if ($arg instanceof Arg) {
+            return $scope->getType($arg->value);
         }
 
-        return new MixedType();
+        return new MixedType(); // no argument, or a placeholder of a callable
     }
 
     /**
