@@ -2,10 +2,12 @@
 
 namespace ShipMonk\PHPStan\DeadCode\Provider;
 
+use LogicException;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use ReflectionClassConstant;
 use ReflectionEnumUnitCase;
+use ReflectionException;
 use ReflectionMethod;
 use ReflectionProperty;
 use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
@@ -102,35 +104,38 @@ final class ApiPhpDocUsageProvider extends ReflectionBasedMemberUsageProvider im
             return true;
         }
 
-        if ($member instanceof ReflectionClassConstant) {
-            $constant = $reflection->getConstant($member->getName());
-            $phpDoc = $constant->getDocComment();
+        return $this->isApiPhpDoc($this->getDocComment($reflection, $member));
+    }
 
-            if ($this->isApiPhpDoc($phpDoc)) {
-                return true;
-            }
+    /**
+     * Reads the doc comment from native reflection.
+     * PHPStan resolves the types and the inherited PHPDoc of a member before it returns the doc comment.
+     *
+     * @param ReflectionClassConstant|ReflectionMethod|ReflectionProperty $member
+     */
+    private function getDocComment(
+        ClassReflection $reflection,
+        object $member,
+    ): string|false
+    {
+        $nativeReflection = $reflection->getNativeReflection();
+        $memberName = $member->getName();
 
-            return false;
+        try {
+            $nativeMember = match (true) {
+                $member instanceof ReflectionClassConstant => $nativeReflection->getReflectionConstant($memberName),
+                $member instanceof ReflectionProperty => $nativeReflection->getProperty($memberName),
+                default => $nativeReflection->getMethod($memberName),
+            };
+        } catch (ReflectionException $e) {
+            throw new LogicException("Member {$reflection->getName()}::{$memberName} must exist, hasOwnMember() checked it", 0, $e);
         }
 
-        if ($member instanceof ReflectionProperty) {
-            $property = $reflection->getNativeProperty($member->getName());
-            $phpDoc = $property->getDocComment();
-
-            if ($this->isApiPhpDoc($phpDoc)) {
-                return true;
-            }
-
-            return false;
+        if ($nativeMember === false) {
+            throw new LogicException("Constant {$reflection->getName()}::{$memberName} must exist, hasOwnMember() checked it");
         }
 
-        $phpDoc = $reflection->getNativeMethod($member->getName())->getDocComment();
-
-        if ($this->isApiPhpDoc($phpDoc)) {
-            return true;
-        }
-
-        return false;
+        return $nativeMember->getDocComment();
     }
 
     /**
@@ -171,9 +176,9 @@ final class ApiPhpDocUsageProvider extends ReflectionBasedMemberUsageProvider im
         return false;
     }
 
-    private function isApiPhpDoc(?string $phpDoc): bool
+    private function isApiPhpDoc(string|false $phpDoc): bool
     {
-        return $phpDoc !== null && str_contains($phpDoc, '@api');
+        return $phpDoc !== false && str_contains($phpDoc, '@api');
     }
 
     private function isOutsideAnalysedPaths(ClassReflection $reflection): bool
