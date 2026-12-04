@@ -32,7 +32,6 @@ use ReflectionClassConstant;
 use ReflectionEnumUnitCase;
 use ReflectionMethod;
 use ReflectionProperty;
-use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Collector\ClassDefinitionCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ConstantFetchCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
@@ -130,8 +129,6 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     private ?DeadCodeRule $rule = null;
 
-    private ?UsageCacheStorage $usageCacheStorage = null;
-
     private ?string $editorUrl = null;
 
     protected function getRule(): DeadCodeRule
@@ -149,7 +146,6 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                     self::createReflectionProvider(),
                     ['enabled' => false, 'deduplicateAcrossViews' => false],
                 ),
-                $this->getUsageCacheStorage(),
                 new ClassHierarchy(),
                 $this->detectDeadMethods,
                 $this->detectDeadConstants,
@@ -157,7 +153,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 $this->detectNeverReadProperties,
                 $this->detectNeverWrittenProperties,
                 !$this->emitErrorsInGroups,
-                new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null),
+                new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null, offloadCollectorDataParameterValue: null),
             );
         }
 
@@ -171,29 +167,17 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     {
         $reflectionProvider = self::createReflectionProvider();
 
-        $usageCacheStorage = $this->getUsageCacheStorage();
-
         return [
             new ProvidedUsagesCollector(
-                $usageCacheStorage,
                 $reflectionProvider,
                 $this->getMemberUsageProviders(),
                 $this->getMemberUsageExcluders(),
             ),
             new ClassDefinitionCollector($reflectionProvider),
-            new MethodCallCollector($usageCacheStorage, $this->getMemberUsageExcluders()),
-            new ConstantFetchCollector($usageCacheStorage, $reflectionProvider, self::getContainer()->getByType(FileTypeMapper::class), $this->getMemberUsageExcluders()),
-            new PropertyAccessCollector($usageCacheStorage, $reflectionProvider, [__DIR__ . '/data/'], $this->getMemberUsageExcluders()),
+            new MethodCallCollector($this->getMemberUsageExcluders()),
+            new ConstantFetchCollector($reflectionProvider, self::getContainer()->getByType(FileTypeMapper::class), $this->getMemberUsageExcluders()),
+            new PropertyAccessCollector($reflectionProvider, [__DIR__ . '/data/'], $this->getMemberUsageExcluders()),
         ];
-    }
-
-    private function getUsageCacheStorage(): UsageCacheStorage
-    {
-        if ($this->usageCacheStorage === null) {
-            $this->usageCacheStorage = new UsageCacheStorage(__DIR__ . '/../../cache', offloadCollectorData: true, editorMode: false);
-        }
-
-        return $this->usageCacheStorage;
     }
 
     /**

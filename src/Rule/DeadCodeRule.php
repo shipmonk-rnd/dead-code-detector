@@ -12,7 +12,6 @@ use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\TrinaryLogic;
-use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Collector\ClassDefinitionCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ConstantFetchCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
@@ -78,8 +77,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         '__debugInfo' => null,
     ];
 
-    private UsageCacheStorage $usageCacheStorage;
-
     /**
      * typename => data
      *
@@ -133,7 +130,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     public function __construct(
         private readonly DebugUsagePrinter $debugUsagePrinter,
-        UsageCacheStorage $usageCacheStorage,
         private readonly ClassHierarchy $classHierarchy,
         private readonly bool $detectDeadMethods,
         private readonly bool $detectDeadConstants,
@@ -144,7 +140,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         BackwardCompatibilityChecker $checker,
     )
     {
-        $this->usageCacheStorage = $usageCacheStorage;
         $checker->check();
     }
 
@@ -268,7 +263,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * Yields each usage right after unpack, so that the rule does not hold all usages at the same time.
+     * Yields each usage right after deserialization, so that the rule does not hold all usages at the same time.
      *
      * @return iterable<CollectedUsage>
      */
@@ -283,30 +278,27 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         foreach ($usageCollectors as $usageCollector) {
             foreach ($node->iterate($usageCollector) as $file => $usesPerFile) {
-                foreach ($usesPerFile as $hashes) {
-                    foreach ($hashes as $hash) {
-                        foreach ($this->usageCacheStorage->unpack($hash, $file) as $collectedUsage) {
-                            $memberUsage = $collectedUsage->getUsage();
-                            $className = $memberUsage->getMemberRef()->getClassName();
+                foreach ($usesPerFile as $serializedUsages) {
+                    foreach ($serializedUsages as $serializedUsage) {
+                        $collectedUsage = CollectedUsage::deserialize($serializedUsage, $file);
+                        $memberUsage = $collectedUsage->getUsage();
+                        $className = $memberUsage->getMemberRef()->getClassName();
 
-                            if ($className === null) {
-                                $memberName = $memberUsage->getMemberRef()->getMemberName();
-                                $memberType = $memberUsage->getMemberType()->value;
-                                $normalizedMemberNameOrAny = $memberName === null
-                                    ? DebugUsagePrinter::ANY_MEMBER
-                                    : $this->getNormalizedMemberName($memberType, $memberName);
-                                $this->mixedClassNameUsages[$memberType][$normalizedMemberNameOrAny][] = $collectedUsage;
-                                continue;
-                            }
-
-                            yield $collectedUsage;
+                        if ($className === null) {
+                            $memberName = $memberUsage->getMemberRef()->getMemberName();
+                            $memberType = $memberUsage->getMemberType()->value;
+                            $normalizedMemberNameOrAny = $memberName === null
+                                ? DebugUsagePrinter::ANY_MEMBER
+                                : $this->getNormalizedMemberName($memberType, $memberName);
+                            $this->mixedClassNameUsages[$memberType][$normalizedMemberNameOrAny][] = $collectedUsage;
+                            continue;
                         }
+
+                        yield $collectedUsage;
                     }
                 }
             }
         }
-
-        $this->usageCacheStorage->gc();
 
         foreach ($this->typeDefinitions as $typeName => $typeDef) {
             $memberNamesForMixedExpand = [

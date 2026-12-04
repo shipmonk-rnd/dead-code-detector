@@ -10,12 +10,6 @@ services:
             wrappedFormatter: %shipmonkDeadCode.filterOutUnmatchedInlineIgnoresDuringPartialAnalysis.wrappedErrorFormatter%
 
     -
-        class: ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage
-        arguments:
-            tmpDir: %tmpDir%
-            offloadCollectorData: %shipmonkDeadCode.cache.offloadCollectorData%
-            editorMode: ::is_string(%singleReflectionInsteadOfFile%)
-    -
         class: ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector
     -
         class: ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy
@@ -266,6 +260,9 @@ services:
         arguments:
             servicesWithOldTag: tagged(shipmonk.deadCode.entrypointProvider)
             trackMixedAccessParameterValue: %shipmonkDeadCode.trackMixedAccess%
+            offloadCollectorDataParameterValue: %shipmonkDeadCode.cache.offloadCollectorData%
+        tags:
+            - phpstan.diagnoseExtension
 
     -
         class: ShipMonk\PHPStan\DeadCode\Visitor\PropertyWriteVisitor
@@ -276,11 +273,12 @@ parameters:
     parametersNotInvalidatingCache:
         - parameters.shipmonkDeadCode.debug.usagesOf
         - parameters.shipmonkDeadCode.reportTransitivelyDeadMethodAsSeparateError
+        - parameters.shipmonkDeadCode.cache.offloadCollectorData
     shipmonkDeadCode:
         trackMixedAccess: null
         reportTransitivelyDeadMethodAsSeparateError: false
         cache:
-            offloadCollectorData: true
+            offloadCollectorData: null
         detect:
             deadMethods: true
             deadConstants: true
@@ -360,7 +358,7 @@ parametersSchema:
         trackMixedAccess: schema(bool(), nullable()) # deprecated, use usageExcluders.usageOverMixed.enabled
         reportTransitivelyDeadMethodAsSeparateError: bool()
         cache: structure([
-            offloadCollectorData: bool()
+            offloadCollectorData: schema(bool(), nullable()) # deprecated, has no effect
         ])
         detect: structure([
             deadMethods: bool()
