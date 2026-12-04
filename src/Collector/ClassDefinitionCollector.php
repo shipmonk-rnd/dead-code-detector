@@ -32,10 +32,10 @@ use function is_string;
  * @implements Collector<ClassLike, array{
  *       kind: value-of<ClassLikeKind>,
  *       name: string,
- *       cases: array<string, array{line: int}>,
- *       constants: array<string, array{line: int}>,
- *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
- *       methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
+ *       cases: array<string, array{line: int, start: int, end: int}>,
+ *       constants: array<string, array{line: int, start: int, end: int}>,
+ *       properties: array<string, array{line: int, start: int, end: int, promoted: bool, default: bool, virtual: bool, setHook: bool}>,
+ *       methods: array<string, array{line: int, start: int, end: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
  *       parents: array<string, null>,
  *       traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
  *       interfaces: array<string, null>,
@@ -60,10 +60,10 @@ final class ClassDefinitionCollector implements Collector
      * @return array{
      *      kind: value-of<ClassLikeKind>,
      *      name: string,
-     *      cases: array<string, array{line: int}>,
-     *      constants: array<string, array{line: int}>,
-     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
-     *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
+     *      cases: array<string, array{line: int, start: int, end: int}>,
+     *      constants: array<string, array{line: int, start: int, end: int}>,
+     *      properties: array<string, array{line: int, start: int, end: int, promoted: bool, default: bool, virtual: bool, setHook: bool}>,
+     *      methods: array<string, array{line: int, start: int, end: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
      *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
      *      interfaces: array<string, null>,
@@ -91,6 +91,8 @@ final class ClassDefinitionCollector implements Collector
             $methodName = $method->name->toString();
             $methods[$methodName] = [
                 'line' => $method->name->getStartLine(),
+                'start' => $method->getStartFilePos(),
+                'end' => $method->getEndFilePos(),
                 'params' => count($method->params),
                 'abstract' => $method->isAbstract() || $node instanceof Interface_,
                 'visibility' => $method->flags & (Visibility::PUBLIC | Visibility::PROTECTED | Visibility::PRIVATE),
@@ -101,6 +103,9 @@ final class ClassDefinitionCollector implements Collector
                     if ($param->isPromoted() && $param->var instanceof Variable && is_string($param->var->name)) {
                         $properties[$param->var->name] = [
                             'line' => $param->var->getStartLine(),
+                            'start' => $param->getStartFilePos(),
+                            'end' => $param->getEndFilePos(),
+                            'promoted' => true,
                             'default' => $param->default !== null,
                             'virtual' => $this->isVirtualProperty($param->var->name, $param->hooks),
                             'setHook' => $this->hasSetHook($param->hooks),
@@ -114,6 +119,8 @@ final class ClassDefinitionCollector implements Collector
             foreach ($constant->consts as $const) {
                 $constants[$const->name->toString()] = [
                     'line' => $const->getStartLine(),
+                    'start' => $const->getStartFilePos(),
+                    'end' => $const->getEndFilePos(),
                 ];
             }
         }
@@ -121,6 +128,8 @@ final class ClassDefinitionCollector implements Collector
         foreach ($this->getEnumCases($node) as $case) {
             $cases[$case->name->toString()] = [
                 'line' => $case->name->getStartLine(),
+                'start' => $case->getStartFilePos(),
+                'end' => $case->getEndFilePos(),
             ];
         }
 
@@ -129,6 +138,9 @@ final class ClassDefinitionCollector implements Collector
                 $propertyName = $prop->name->toString();
                 $properties[$propertyName] = [
                     'line' => $prop->getStartLine(),
+                    'start' => $prop->getStartFilePos(),
+                    'end' => $prop->getEndFilePos(),
+                    'promoted' => false,
                     'default' => $prop->default !== null,
                     'virtual' => $this->isVirtualProperty($propertyName, $property->hooks),
                     'setHook' => $this->hasSetHook($property->hooks),
