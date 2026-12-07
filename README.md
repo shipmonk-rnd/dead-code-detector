@@ -364,10 +364,10 @@ parameters:
 ```
 
 ## Automatic removal of dead code
-- Run PHPStan with `--fix` to remove the reported dead members:
+- If you are sure that the reported methods are dead, you can automatically remove them by running PHPStan with `removeDeadCode` error format:
 
 ```bash
-vendor/bin/phpstan analyse --fix
+vendor/bin/phpstan analyse --error-format removeDeadCode
 ```
 
 ```diff
@@ -382,21 +382,24 @@ class UserFacade
 }
 ```
 
-- Transitively dead members are removed too, also in other files.
-- `--fix` also applies the fixes of other PHPStan rules. Use the `removeDeadCode` error format to remove only dead code:
-
-```bash
-vendor/bin/phpstan analyse --error-format removeDeadCode
-```
+- If you are excluding tests usages (see above), this will not cause the related tests to be removed alongside.
+  - But you will see all those kept usages in output (with links to your IDE if you set up `editorUrl` [parameter](https://phpstan.org/user-guide/output-format#opening-file-in-an-editor))
 
 ```txt
  • Removed method UserFacade::deadMethod
    ! Excluded usage at tests/User/UserFacadeTest.php:241 left intact
 ```
 
-- It lists the removed members and the [excluded usages](#excluding-usages-in-tests) that it keeps. Set the `editorUrl` [parameter](https://phpstan.org/user-guide/output-format#opening-file-in-an-editor) to get IDE links.
-- Tests with excluded usages are not removed.
-- For a dead property, only its declaration is removed. The writes to the property stay.
+- Also, removing dead properties currently only removes its definition (leaving all write usages as is).
+- The dead code errors are also fixable by the `--fix` option of PHPStan (experimental in PHPStan):
+
+```bash
+vendor/bin/phpstan analyse --fix
+```
+
+- `--fix` also applies the fixes of all other PHPStan rules.
+- It is slower than the `removeDeadCode` error format when there are many dead members.
+- It does not list the removed members and the kept usages.
 
 
 ## Calls over unknown types
