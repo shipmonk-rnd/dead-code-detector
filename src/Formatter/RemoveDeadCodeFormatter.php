@@ -18,6 +18,8 @@ use function count;
 final class RemoveDeadCodeFormatter implements ErrorFormatter
 {
 
+    private const CLASS_ITSELF = '';
+
     public function __construct(
         private readonly FileSystem $fileSystem,
         private readonly OutputEnhancer $outputEnhancer,
@@ -62,11 +64,7 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
             /** @var BlackMember $blackMember */
             foreach ($metadata as ['blackMember' => $blackMember, 'excludedUsages' => $excludedUsages]) {
                 $className = $blackMember->getMember()->getClassName();
-                $memberName = $blackMember->getMember()->getMemberName();
-
-                if ($memberName === null) {
-                    continue; // TODO removal of a whole dead class (and of its file) is not supported yet
-                }
+                $memberName = $blackMember->getMember()->getMemberName() ?? self::CLASS_ITSELF;
                 $file = $blackMember->getFile();
                 $type = $blackMember->getMember()->getMemberType()->value;
 
@@ -75,15 +73,30 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
         }
 
         $membersCount = 0;
+        $classesCount = 0;
         $filesCount = count($deadMembersByFiles);
 
         foreach ($deadMembersByFiles as $file => $deadMembersByClass) {
             $transformer = new RemoveDeadCodeTransformer($deadMembersByClass);
             $oldCode = $this->fileSystem->read($file);
             $newCode = $transformer->transformCode($oldCode);
-            $this->fileSystem->write($file, $newCode);
+
+            if ($newCode === null) {
+                $this->fileSystem->delete($file);
+            } else {
+                $this->fileSystem->write($file, $newCode);
+            }
 
             foreach ($deadMembersByClass as $className => $deadMembersByType) {
+                if (isset($deadMembersByType[MemberType::CLASS_LIKE->value])) {
+                    $classesCount++;
+                    $deletedNote = $newCode === null ? ' (file deleted)' : '';
+
+                    $output->writeLineFormatted(" • Removed class <fg=white>$className</>$deletedNote");
+                    $this->printExcludedUsages($output, $deadMembersByType[MemberType::CLASS_LIKE->value][self::CLASS_ITSELF] ?? []);
+                    continue; // its members are gone with it
+                }
+
                 foreach ($deadMembersByType as $memberType => $deadMembers) {
                     foreach ($deadMembers as $memberName => $excludedUsages) {
                         $membersCount++;
@@ -98,9 +111,11 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
 
         $memberPlural = $membersCount === 1 ? '' : 's';
         $filePlural = $filesCount === 1 ? '' : 's';
+        $classPlural = $classesCount === 1 ? 'class' : 'classes';
+        $classesNote = $classesCount > 0 ? "$classesCount dead $classPlural and " : '';
 
         $output->writeLineFormatted('');
-        $output->writeLineFormatted("Removed $membersCount dead member$memberPlural in $filesCount file$filePlural.");
+        $output->writeLineFormatted("Removed {$classesNote}$membersCount dead member$memberPlural in $filesCount file$filePlural.");
 
         return 0;
     }

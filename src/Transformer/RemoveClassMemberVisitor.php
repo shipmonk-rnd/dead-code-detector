@@ -28,6 +28,8 @@ final class RemoveClassMemberVisitor extends NodeVisitorAbstract
      */
     private array $currentClassStack = [];
 
+    private bool $classRemoved = false;
+
     /**
      * @param array<string, array<value-of<MemberType>, array<string, mixed>>> $deadMembers className => [type => [memberName => mixed]]
      */
@@ -49,7 +51,13 @@ final class RemoveClassMemberVisitor extends NodeVisitorAbstract
     public function leaveNode(Node $node): ?int
     {
         if ($node instanceof ClassLike) {
-            array_pop($this->currentClassStack);
+            $className = array_pop($this->currentClassStack);
+
+            if ($className !== null && isset($this->deadMembers[$className][MemberType::CLASS_LIKE->value])) {
+                $this->classRemoved = true;
+                return NodeTraverser::REMOVE_NODE;
+            }
+
             return null;
         }
 
@@ -107,6 +115,11 @@ final class RemoveClassMemberVisitor extends NodeVisitorAbstract
         }
 
         return null;
+    }
+
+    public function isClassRemoved(): bool
+    {
+        return $this->classRemoved;
     }
 
     /**

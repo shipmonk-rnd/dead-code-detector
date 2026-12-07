@@ -844,6 +844,68 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         self::assertSame(file_get_contents($expectedOutputFile), $this->trimFgColors($writtenOutput), "Output does not match expected: $expectedOutputFile");
     }
 
+    public function testAutoRemoveDeadClass(): void
+    {
+        $this->detectDeadClasses = true;
+        $file = __DIR__ . '/data/removing/classes/partial.php';
+        $writtenOutput = '';
+
+        $output = $this->createOutput();
+        $output->expects(self::atLeastOnce())
+            ->method('writeLineFormatted')
+            ->willReturnCallback(static function (string $message) use (&$writtenOutput): void {
+                $writtenOutput .= $message . "\n";
+            });
+
+        $fileSystem = $this->createMock(FileSystem::class);
+        $fileSystem->expects(self::once())
+            ->method('read')
+            ->willReturnCallback(static fn (string $file): string => (string) file_get_contents($file));
+        $fileSystem->expects(self::never())
+            ->method('delete');
+        $fileSystem->expects(self::once())
+            ->method('write')
+            ->willReturnCallback(
+                function (string $file, string $content): void {
+                    self::assertSame(file_get_contents($this->getAutoremoveTransformedFilePath($file)), $content);
+                },
+            );
+
+        $formatter = new RemoveDeadCodeFormatter($fileSystem, $this->createOutputEnhancer());
+        $formatter->formatErrors($this->createAnalysisResult($this->gatherAnalyserErrors([$file])), $output);
+
+        self::assertSame(file_get_contents($this->getAutoremoveOutputFilePath($file)), $this->trimFgColors($writtenOutput));
+    }
+
+    public function testAutoRemoveDeadClassDeletesFileWithoutOtherCode(): void
+    {
+        $this->detectDeadClasses = true;
+        $file = __DIR__ . '/data/removing/classes/whole-file.php';
+        $writtenOutput = '';
+
+        $output = $this->createOutput();
+        $output->expects(self::atLeastOnce())
+            ->method('writeLineFormatted')
+            ->willReturnCallback(static function (string $message) use (&$writtenOutput): void {
+                $writtenOutput .= $message . "\n";
+            });
+
+        $fileSystem = $this->createMock(FileSystem::class);
+        $fileSystem->expects(self::once())
+            ->method('read')
+            ->willReturnCallback(static fn (string $file): string => (string) file_get_contents($file));
+        $fileSystem->expects(self::never())
+            ->method('write');
+        $fileSystem->expects(self::once())
+            ->method('delete')
+            ->with($file);
+
+        $formatter = new RemoveDeadCodeFormatter($fileSystem, $this->createOutputEnhancer());
+        $formatter->formatErrors($this->createAnalysisResult($this->gatherAnalyserErrors([$file])), $output);
+
+        self::assertSame(file_get_contents($this->getAutoremoveOutputFilePath($file)), $this->trimFgColors($writtenOutput));
+    }
+
     public function testDeprecatedFilterOutUnmatchedInlineIgnoresFormatterPassesErrorsThrough(): void
     {
         $analysisResult = $this->createAnalysisResult([]);

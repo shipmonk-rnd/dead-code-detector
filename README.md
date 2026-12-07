@@ -93,7 +93,7 @@ function dispatch(Event $event): void
 
 Limitations:
 - Unused traits are not reported. PHPStan reports those natively.
-- The `removeDeadCode` formatter does not remove dead classes yet.
+- The `removeDeadCode` formatter removes a dead class, and it deletes the file when no other code remains in it.
 - If your framework finds classes on its own (e.g. by a directory scan), [tell the detector](#customization) with `shouldMarkClassAsUsed()`.
 
 ## Supported libraries:

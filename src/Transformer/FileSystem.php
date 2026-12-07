@@ -5,6 +5,7 @@ namespace ShipMonk\PHPStan\DeadCode\Transformer;
 use LogicException;
 use function file_get_contents;
 use function file_put_contents;
+use function unlink;
 
 class FileSystem // phpcs:ignore SlevomatCodingStandard.Classes.RequireAbstractOrFinal -- mocking needed
 {
@@ -29,6 +30,13 @@ class FileSystem // phpcs:ignore SlevomatCodingStandard.Classes.RequireAbstractO
 
         if ($success === false) {
             throw new LogicException('Could not write to file: ' . $path);
+        }
+    }
+
+    public function delete(string $path): void
+    {
+        if (!unlink($path)) {
+            throw new LogicException('Could not delete file: ' . $path);
         }
     }
 

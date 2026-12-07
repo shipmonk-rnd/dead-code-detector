@@ -1,0 +1,3 @@
+ • Removed class RemovingClasses\WholeFile\Dead (file deleted)
+
+Removed 1 dead class and 0 dead members in 1 file.

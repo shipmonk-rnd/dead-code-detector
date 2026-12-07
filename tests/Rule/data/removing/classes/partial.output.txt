@@ -1,0 +1,5 @@
+ • Removed class RemovingClasses\Partial\Dead
+ • Removed class RemovingClasses\Partial\DeadInterface
+ • Removed method RemovingClasses\Partial\Alive::unused
+
+Removed 2 dead classes and 1 dead member in 1 file.
