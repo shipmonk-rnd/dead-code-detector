@@ -1,0 +1,5 @@
+ • Removed constant Remove::DEAD
+ • Removed method Remove::dead
+ • Removed constant MyEnum::DEAD
+
+Removed 3 dead members in 1 file.
