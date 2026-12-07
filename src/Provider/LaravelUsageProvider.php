@@ -7,9 +7,11 @@ use LogicException;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
 use PHPStan\Analyser\Scope;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionNamedType;
@@ -79,6 +81,10 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
 
         if ($node instanceof MethodCall) {
             $usages = [...$usages, ...$this->getUsagesFromMethodCall($node, $scope)];
+        }
+
+        if ($node instanceof FuncCall) {
+            $usages = [...$usages, ...$this->getUsagesFromThrowHelperCall($node, $scope)];
         }
 
         return $usages;
@@ -167,6 +173,32 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
         } catch (IdentifierNotFound | LogicException $e) {
             return null; // unknown class or constant in the default value, reported by PHPStan itself
         }
+    }
+
+    /**
+     * @return list<ClassMethodUsage>
+     *
+     * @see throw_if() and throw_unless() in Illuminate/Support/helpers.php: `new $exception(...$parameters)`
+     */
+    private function getUsagesFromThrowHelperCall(
+        FuncCall $node,
+        Scope $scope,
+    ): array
+    {
+        if (!$node->name instanceof Name || !CaseInsensitiveName::isOneOf($node->name->toString(), ['throw_if', 'throw_unless'])) {
+            return [];
+        }
+
+        $usages = [];
+
+        foreach ($this->extractClassNamesFromArg($node, $scope, 1) as $className) {
+            $usages[] = new ClassMethodUsage(
+                UsageOrigin::createRegular($node, $scope),
+                new ClassMethodRef(ltrim($className, '\\'), '__construct', possibleDescendant: false),
+            );
+        }
+
+        return $usages;
     }
 
     /**
@@ -745,7 +777,7 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
      * @return list<string>
      */
     private function extractClassNamesFromArg(
-        StaticCall|MethodCall $node,
+        StaticCall|MethodCall|FuncCall $node,
         Scope $scope,
         int $argIndex,
     ): array

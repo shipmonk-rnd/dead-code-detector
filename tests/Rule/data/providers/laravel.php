@@ -1222,6 +1222,49 @@ class SongController extends Controller
     }
 }
 
+// --- throw_if() / throw_unless() create the exception from its class name ---
+
+class ThrowIfException extends \RuntimeException
+{
+    public function __construct(string $orderId)
+    {
+        parent::__construct("Order $orderId failed");
+    }
+}
+
+class ThrowUnlessException extends \RuntimeException
+{
+    public function __construct(string $orderId)
+    {
+        parent::__construct("Order $orderId failed");
+    }
+}
+
+class ThrowIfInstanceException extends \RuntimeException
+{
+    public function __construct(string $orderId)
+    {
+        parent::__construct("Order $orderId failed");
+    }
+}
+
+class NotThrownException extends \RuntimeException
+{
+    public function __construct(string $orderId) // error: Unused Laravel\NotThrownException::__construct
+    {
+        parent::__construct("Order $orderId failed");
+    }
+}
+
+function testThrowHelpers(bool $a, bool $b, bool $c, bool $d, bool $e, string $orderId): void
+{
+    throw_if($a, ThrowIfException::class, $orderId);
+    throw_unless($b, ThrowUnlessException::class, $orderId);
+    throw_if($c, new ThrowIfInstanceException($orderId));
+    throw_if($d, 'Order failed');
+    throw_if($e);
+}
+
 // =====================
 // Policy Classes (in sub-namespace for convention-based resolution)
 // =====================
