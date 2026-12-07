@@ -129,6 +129,7 @@ parameters:
 - Scheduled jobs — `Schedule::job()`
 - Gates & policies — `Gate::define()`, `Gate::policy()`, `$this->authorize()` with automatic policy class resolution
 - Real-time facades — `\Facades\...` static calls mapped to the underlying class
+- Exception helpers — constructors of exception classes passed to `throw_if()` and `throw_unless()`
 - Console commands, jobs, service providers, middleware, notifications, form requests, mailables, broadcast events, JSON resources, notifiable routing
 - Test cases — `setUp{Trait}`/`tearDown{Trait}` hooks called by `setUpTraits()`, database settings read via `property_exists()` (`connectionsToTransact`, `seeder`, ...)
 
