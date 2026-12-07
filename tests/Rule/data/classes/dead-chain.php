@@ -57,3 +57,52 @@ function test(): void
     $alive = new Alive();
     echo $alive->property === null ? 1 : 0;
 }
+
+class UsedOnlyByMagicMethodOfDeadClass // error: Unused class DeadClassChain\UsedOnlyByMagicMethodOfDeadClass
+{
+    public static function call(): void // error: Unused DeadClassChain\UsedOnlyByMagicMethodOfDeadClass::call
+    {
+    }
+}
+
+class UsedOnlyByConstantOfDeadClass // error: Unused class DeadClassChain\UsedOnlyByConstantOfDeadClass
+{
+    public const VALUE = 1; // error: Unused DeadClassChain\UsedOnlyByConstantOfDeadClass::VALUE
+}
+
+class DeadInvokable // error: Unused class DeadClassChain\DeadInvokable
+{
+    public const VALUE = UsedOnlyByConstantOfDeadClass::VALUE; // error: Unused DeadClassChain\DeadInvokable::VALUE
+
+    public function __invoke(): void
+    {
+        UsedOnlyByMagicMethodOfDeadClass::call();
+    }
+}
+
+class UsedByMagicMethodOfAliveClass
+{
+    public static function call(): void
+    {
+    }
+}
+
+class UsedByConstantOfAliveClass
+{
+    public const VALUE = 1;
+}
+
+class AliveInvokable
+{
+    public const VALUE = UsedByConstantOfAliveClass::VALUE;
+
+    public function __invoke(): void
+    {
+        UsedByMagicMethodOfAliveClass::call();
+    }
+}
+
+function testInvokable(): void
+{
+    echo AliveInvokable::VALUE;
+}

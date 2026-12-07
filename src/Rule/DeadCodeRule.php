@@ -751,20 +751,31 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private function getOriginKeys(UsageOrigin $origin): array
     {
-        if ($origin->hasClassMemberRef()) {
-            return $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType());
+        $className = $origin->getClassName();
+
+        if ($className === null || $this->isAnonymousClass($className)) {
+            return [];
         }
 
-        if (
-            $this->detectDeadClasses
-            && $origin->isClassLevel()
-            && !$this->isAnonymousClass($origin->getClassName())
-            && isset($this->typeDefinitions[$origin->getClassName()])
-        ) {
-            return [ClassRef::buildKey($origin->getClassName())];
+        if ($this->isClassWideOrigin($origin)) {
+            return $this->detectDeadClasses && isset($this->typeDefinitions[$className])
+                ? [ClassRef::buildKey($className)]
+                : [];
         }
 
-        return [];
+        if (!$origin->hasClassMemberRef()) {
+            throw new LogicException('Origin without a member is class-wide, should never happen');
+        }
+
+        return $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType());
+    }
+
+    /**
+     * Code that runs for any use of the class: code outside of methods, and magic methods that the rule does not track
+     */
+    private function isClassWideOrigin(UsageOrigin $origin): bool
+    {
+        return $origin->isClassLevel() || array_key_exists((string) $origin->getMemberName(), self::UNSUPPORTED_MAGIC_METHODS);
     }
 
     private function getClassKeyOfMemberKey(string $memberKey): string
@@ -1388,8 +1399,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         return $originClassName === null // out-of-class scope
             || $this->isAnonymousClass($originClassName)
-            || ($origin->getMemberName() === null && $originKeys === []) // class-level code of a class that the rule does not track
-            || (array_key_exists((string) $origin->getMemberName(), self::UNSUPPORTED_MAGIC_METHODS));
+            || ($originKeys === [] && $this->isClassWideOrigin($origin)); // the rule does not track the class of the origin
     }
 
     private function isNeverReportedAsDead(BlackMember $blackMember): ?NeverReportedReason
