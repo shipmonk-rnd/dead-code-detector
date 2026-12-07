@@ -11,6 +11,7 @@ use PHPStan\PhpDocParser\Lexer\Lexer;
 use PHPStan\PhpDocParser\Parser\PhpDocParser;
 use PHPStan\PhpDocParser\Parser\TokenIterator;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Runner\Extension\Extension;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
@@ -59,6 +60,15 @@ final class PhpUnitUsageProvider implements ActivatableUsageProvider
         }
 
         $classReflection = $node->getClassReflection();
+
+        if (!$classReflection->isAbstract() && $classReflection->implementsInterface(Extension::class)) {
+            return [
+                new ClassUsage(
+                    UsageOrigin::createVirtual($this, VirtualUsageData::withNote('PHPUnit extension, loaded from XML configuration')),
+                    new ClassRef($classReflection->getName()),
+                ),
+            ];
+        }
 
         if (!$classReflection->is(TestCase::class)) {
             return [];

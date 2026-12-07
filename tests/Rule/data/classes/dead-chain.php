@@ -106,3 +106,23 @@ function testInvokable(): void
 {
     echo AliveInvokable::VALUE;
 }
+
+class UsedOnlyByDeadClassWithSelfUsage // error: Unused class DeadClassChain\UsedOnlyByDeadClassWithSelfUsage
+{
+    public const VALUE = 1; // error: Unused DeadClassChain\UsedOnlyByDeadClassWithSelfUsage::VALUE
+
+    public static function self(): int // error: Unused DeadClassChain\UsedOnlyByDeadClassWithSelfUsage::self
+    {
+        return self::VALUE;
+    }
+}
+
+class DeadWithSelfUsage // error: Unused class DeadClassChain\DeadWithSelfUsage
+{
+    public const VALUE = 1; // error: Unused DeadClassChain\DeadWithSelfUsage::VALUE
+
+    public static function self(): int // error: Unused DeadClassChain\DeadWithSelfUsage::self
+    {
+        return self::VALUE + UsedOnlyByDeadClassWithSelfUsage::self();
+    }
+}

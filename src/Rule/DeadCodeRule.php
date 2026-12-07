@@ -468,7 +468,11 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 // the usage names the class (in code or as the type of an expression), so it uses the class as well
                 $className = $memberRef->getClassName();
 
-                if ($className !== null && isset($this->typeDefinitions[$className])) {
+                if (
+                    $className !== null
+                    && $className !== $origin->getClassName() // code of a class does not keep that class alive
+                    && isset($this->typeDefinitions[$className])
+                ) {
                     $classKey = ClassRef::buildKey($className);
 
                     foreach ($alternativeOriginKeys as $alternativeOriginKey) {

@@ -54,3 +54,17 @@ interface ApiInterface
 {
     public function method(): void;
 }
+
+final class RegisteredExtension implements \PHPUnit\Runner\Extension\Extension
+{
+    public function bootstrap(
+        \PHPUnit\TextUI\Configuration\Configuration $configuration,
+        \PHPUnit\Runner\Extension\Facade $facade,
+        \PHPUnit\Runner\Extension\ParameterCollection $parameters,
+    ): void
+    {
+        new UsedByExtension();
+    }
+}
+
+class UsedByExtension {}

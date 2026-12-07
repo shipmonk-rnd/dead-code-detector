@@ -975,6 +975,30 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         $this->analyse(is_array($files) ? $files : [$files], $expectedErrors);
     }
 
+    public function testGroupingOfDeadClasses(): void
+    {
+        $this->detectDeadClasses = true;
+        $this->unwrapGroupedErrors = false;
+
+        $this->analyse([__DIR__ . '/data/grouping/classes.php'], [
+            [
+                'Unused class GroupingClasses\Dead',
+                15,
+                "• Thus GroupingClasses\Dead::call is transitively unused\n" .
+                "• Thus GroupingClasses\UsedOnlyByDead::VALUE is transitively unused\n" .
+                "• Thus GroupingClasses\UsedOnlyByDead::self is transitively unused\n" .
+                '• Thus class GroupingClasses\UsedOnlyByDead is transitively unused',
+            ],
+            [
+                'Unused class GroupingClasses\First',
+                23,
+                "• Thus GroupingClasses\First::__construct is transitively unused\n" .
+                "• Thus GroupingClasses\Second::__construct is transitively unused\n" .
+                '• Thus class GroupingClasses\Second is transitively unused',
+            ],
+        ]);
+    }
+
     /**
      * @return Traversable<string, array{0: string|list<string>, 1: list<array{0: string, 1: int, 2?: string|null}>}>
      */
