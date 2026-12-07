@@ -169,8 +169,9 @@ parameters:
 #### Builtin:
 - Any overridden method that originates from PHP core or extensions is not reported as dead
   - e.g. implementing `IteratorAggregate::getIterator` is automatically considered used
-  - Constructors are an exception: PHP does not call them on its own, so e.g. an exception constructor still needs a `new`
-- Constructors of classes passed to `SplFileInfo::setInfoClass`, `setFileClass`, `getFileInfo` and `getPathInfo`
+  - Constructors are not included: PHP does not call a constructor only because it overrides a builtin one
+    - e.g. the constructor of a custom exception class still needs a `new`
+    - Only constructors of `SplFileInfo` children stay used, PHP calls them when it gets the class name (e.g. `SplFileInfo::setInfoClass`)
 
 #### Enum:
 - Detects usages caused by `BackedEnum::from`, `BackedEnum::tryFrom` and `UnitEnum::cases`
