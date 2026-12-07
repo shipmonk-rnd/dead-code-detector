@@ -55,6 +55,47 @@ parameters:
                 neverWritten: true
 ```
 
+## Dead classes:
+The detection of dead classes, interfaces and enums is experimental. It is disabled by default:
+
+```neon
+parameters:
+    shipmonkDeadCode:
+        detect:
+            deadClasses: true
+```
+
+- A class is used when used code refers to it: type hint, PHPDoc type, `new`, static access, `instanceof`, `catch`, attribute, `extends`, `implements` or a string with its full name.
+- A class is also used when a usage provider knows that a framework loads it, e.g. a service in the Symfony container or a PHPUnit test case.
+- A usage of a member uses its class too. This does not apply to a call over an ancestor type or over an unknown type.
+- A class that only dead code refers to is transitively dead. The members of a dead class are dead too.
+- The error identifier is `shipmonk.deadClass`.
+
+```php
+abstract class Event
+{
+    abstract public function getName(): string;
+}
+
+class OrderCreated extends Event // error: Unused class OrderCreated
+{
+    public function getName(): string // called over Event, but no code creates OrderCreated
+    {
+        return 'order.created';
+    }
+}
+
+function dispatch(Event $event): void
+{
+    echo $event->getName();
+}
+```
+
+Limitations:
+- Unused traits are not reported. PHPStan reports those natively.
+- The `removeDeadCode` formatter does not remove dead classes yet.
+- If your framework finds classes on its own (e.g. by a directory scan), [tell the detector](#customization) with `shouldMarkClassAsUsed()`.
+
 ## Supported libraries:
 
 #### Symfony:
@@ -244,6 +285,21 @@ class ApiPlatformUsageProvider extends ReflectionBasedMemberUsageProvider
 
 }
 ```
+
+- A usage from a provider also keeps the class of the member alive.
+- When the framework calls the member only on objects that other code creates, add `->onlyIfClassIsUsed()`. The class then needs another usage to be alive:
+
+```php
+public function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData
+{
+    if ($method->getDeclaringClass()->implementsInterface(ApiOutput::class)) {
+        return VirtualUsageData::withNote('Called by serializer')->onlyIfClassIsUsed();
+    }
+    return null;
+}
+```
+
+- To keep a class alive without any member, implement `shouldMarkClassAsUsed(ReflectionClass $class): ?VirtualUsageData`.
 
 ### AST-based customization:
 - For more complex usecases that are deducible only from AST, you just stick with raw `MemberUsageProvider` interface.
@@ -527,6 +583,8 @@ App\User\Entity\Address::__construct
 |  • src/User/UserFacade.php:142
 |  • tests/User/Entity/AddressTest.php:64 - excluded by tests excluder
 ```
+
+To debug a class itself, use its name without a member (e.g. `App\User\Entity\Address`).
 
 If you set up `editorUrl` [parameter](https://phpstan.org/user-guide/output-format#opening-file-in-an-editor), you can click on the usages to open it in your IDE.
 

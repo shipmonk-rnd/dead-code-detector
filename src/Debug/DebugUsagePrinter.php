@@ -16,6 +16,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Output\OutputEnhancer;
 use ShipMonk\PHPStan\DeadCode\Output\TextUtils;
@@ -507,8 +508,20 @@ final class DebugUsagePrinter
         $result = [];
 
         foreach ($debugMembers as $debugMember) {
-            if (!str_contains($debugMember, '::')) {
-                throw new LogicException("Invalid debug member format: '$debugMember', expected 'ClassName::memberName'");
+            if (!str_contains($debugMember, '::')) { // the class itself
+                $normalizedClass = ltrim($debugMember, '\\');
+
+                if (!$this->reflectionProvider->hasClass($normalizedClass)) {
+                    throw new LogicException("Class '$normalizedClass' does not exist");
+                }
+
+                $className = $this->reflectionProvider->getClass($normalizedClass)->getName();
+                $result[ClassRef::buildKey($className)] = [
+                    'typename' => $className,
+                    'memberType' => MemberType::CLASS_LIKE,
+                    'accessType' => AccessType::READ,
+                ];
+                continue;
             }
 
             [$class, $memberName] = explode('::', $debugMember);

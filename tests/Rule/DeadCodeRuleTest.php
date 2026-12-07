@@ -475,6 +475,41 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         self::assertSame($expectedOutput . "\n", $this->trimFgColors($actualOutput));
     }
 
+    public function testDebugUsageOfClasses(): void
+    {
+        $this->detectDeadClasses = true;
+        $this->debugMembers = [
+            'DebugClasses\UsedEvent',
+            'DebugClasses\UsedEvent::getName',
+            'DebugClasses\Event',
+            'DebugClasses\NeverCreatedEvent',
+            'DebugClasses\NeverCreatedEvent::getName',
+            'DebugClasses\NeverThrown::__construct',
+            'DebugClasses\UsedOnlyByDeadMethod',
+        ];
+        $this->analyzeFiles([__DIR__ . '/data/debug/classes.php']);
+        $rule = $this->getRule();
+
+        $actualOutput = '';
+        $rule->print($this->getOutputMock($actualOutput));
+
+        $expectedOutput = file_get_contents(__DIR__ . '/data/debug/classes-expected.txt');
+        self::assertNotFalse($expectedOutput);
+        self::assertSame($expectedOutput . "\n", $this->trimFgColors($actualOutput));
+    }
+
+    public function testDebugUsageOfClassWithDisabledDetection(): void
+    {
+        $this->debugMembers = ['DebugClasses\UsedEvent'];
+        $this->gatherAnalyserErrors([__DIR__ . '/data/debug/classes.php']);
+        $rule = $this->getRule();
+
+        $actualOutput = '';
+        $rule->print($this->getOutputMock($actualOutput));
+
+        self::assertStringContainsString('Detection not enabled for this member type and access!', $actualOutput);
+    }
+
     public function testDebugUsageWithExcludedMixed(): void
     {
         $this->trackMixedAccess = false;
@@ -600,7 +635,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             'method not declared' => ['DebugAlternative\Clazz::__construct', "Member '__construct' does not exist directly in 'DebugAlternative\Clazz'"],
             'no method' => ['DebugAlternative\Clazz::xyz', "Member 'xyz' does not exist directly in 'DebugAlternative\Clazz'"],
             'no class' => ['InvalidClass::foo', "Class 'InvalidClass' does not exist"],
-            'invalid format' => ['InvalidFormat', "Invalid debug member format: 'InvalidFormat', expected 'ClassName::memberName'"],
+            'no class without member' => ['InvalidClass', "Class 'InvalidClass' does not exist"],
         ];
     }
 

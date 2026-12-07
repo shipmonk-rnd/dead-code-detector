@@ -1,0 +1,72 @@
+
+Usage debugging information:
+
+DebugClasses\UsedEvent references
+|
+| Marked as alive at:
+| entry data/debug/classes.php:62
+|   calls DebugClasses\Factory::create:50
+|     calls DebugClasses\UsedEvent
+|
+| Found 2 usages:
+|  • data/debug/classes.php:50
+|  • data/debug/classes.php:48
+
+
+DebugClasses\UsedEvent::getName calls
+|
+| Marked as alive at:
+| entry data/debug/classes.php:62
+|   calls DebugClasses\Dispatcher::dispatch:40
+|     calls DebugClasses\UsedEvent::getName
+|
+| Found 1 usage:
+|  • data/debug/classes.php:40
+
+
+DebugClasses\Event references
+|
+| Marked as alive at:
+| entry data/debug/classes.php:62
+|   calls DebugClasses\Factory::create:50
+|     calls DebugClasses\UsedEvent:12
+|       references DebugClasses\Event
+|
+| Found 4 usages:
+|  • data/debug/classes.php:40
+|  • data/debug/classes.php:12
+|  • data/debug/classes.php:20
+|  • data/debug/classes.php:38
+
+
+DebugClasses\NeverCreatedEvent references
+|
+| No usages found
+
+
+DebugClasses\NeverCreatedEvent::getName calls
+|
+| Dead because:
+| all usages originate in unused code
+|
+| Found 1 usage:
+|  • data/debug/classes.php:40
+
+
+DebugClasses\NeverThrown::__construct calls
+|
+| Dead because:
+| all usages originate in unused code
+|
+| Found 1 usage:
+|  • virtual usage from ShipMonk\PHPStan\DeadCode\Provider\BuiltinUsageProvider (Method overrides builtin one, thus is assumed to be used by some PHP code.)
+
+
+DebugClasses\UsedOnlyByDeadMethod references
+|
+| Dead because:
+| all usages originate in unused code
+|
+| Found 2 usages:
+|  • data/debug/classes.php:55
+|  • data/debug/classes.php:55

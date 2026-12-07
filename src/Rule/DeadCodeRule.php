@@ -482,6 +482,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                         $whiteMembers[$classKey] = true;
                         $this->debugUsagePrinter->recordEntryUsage($classKey, $memberUsage);
                     }
+
+                    $this->debugUsagePrinter->recordUsage($collectedUsage, [$classKey]);
                 }
             }
 
