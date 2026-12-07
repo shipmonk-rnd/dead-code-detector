@@ -241,6 +241,15 @@ services:
             - phpstan.collector
 
     -
+        class: ShipMonk\PHPStan\DeadCode\Collector\ClassReferenceCollector
+        tags:
+            - phpstan.collector
+        arguments:
+            enabled: %shipmonkDeadCode.detect.deadClasses%
+            analysedPaths: %analysedPaths%
+            memberUsageExcluders: tagged(shipmonk.deadCode.memberUsageExcluder)
+
+    -
         class: ShipMonk\PHPStan\DeadCode\Collector\ProvidedUsagesCollector
         tags:
             - phpstan.collector
@@ -259,6 +268,7 @@ services:
             detectDeadEnumCases: %shipmonkDeadCode.detect.deadEnumCases%
             detectNeverReadProperties: %shipmonkDeadCode.detect.deadProperties.neverRead%
             detectNeverWrittenProperties: %shipmonkDeadCode.detect.deadProperties.neverWritten%
+            detectDeadClasses: %shipmonkDeadCode.detect.deadClasses%
             reportTransitivelyDeadMethodAsSeparateError: %shipmonkDeadCode.reportTransitivelyDeadMethodAsSeparateError%
 
     -
@@ -285,6 +295,7 @@ parameters:
             deadMethods: true
             deadConstants: true
             deadEnumCases: true
+            deadClasses: false
             deadProperties:
                 neverRead: true
                 neverWritten: true
@@ -366,6 +377,7 @@ parametersSchema:
             deadMethods: bool()
             deadConstants: bool()
             deadEnumCases: bool()
+            deadClasses: bool()
             deadProperties: structure([
                 neverRead: bool()
                 neverWritten: bool()

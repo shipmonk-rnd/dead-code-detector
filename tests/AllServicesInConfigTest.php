@@ -15,11 +15,14 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Provider\VirtualUsageData;
 use ShipMonk\PHPStan\DeadCode\Transformer\RemoveClassMemberVisitor;
 use ShipMonk\PHPStan\DeadCode\Transformer\RemoveDeadCodeTransformer;
+use ShipMonk\PHPStan\DeadCode\Visitor\PhpDocClassNameCollectingVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PhpDocConstFetchCollectingVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyHookBackingValueVisitor;
 use function array_merge;
@@ -59,12 +62,15 @@ final class AllServicesInConfigTest extends PHPStanTestCase
             ClassConstantUsage::class,
             ClassPropertyRef::class,
             ClassPropertyUsage::class,
+            ClassRef::class,
+            ClassUsage::class,
             CollectedUsage::class,
             BlackMember::class,
             RemoveDeadCodeTransformer::class,
             RemoveClassMemberVisitor::class,
             PropertyHookBackingValueVisitor::class,
             PhpDocConstFetchCollectingVisitor::class,
+            PhpDocClassNameCollectingVisitor::class,
         ];
 
         /** @var DirectoryIterator $file */

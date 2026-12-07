@@ -32,6 +32,7 @@ use function is_string;
  * @implements Collector<ClassLike, array{
  *       kind: value-of<ClassLikeKind>,
  *       name: string,
+ *       line: int,
  *       cases: array<string, array{line: int}>,
  *       constants: array<string, array{line: int}>,
  *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
@@ -60,6 +61,7 @@ final class ClassDefinitionCollector implements Collector
      * @return array{
      *      kind: value-of<ClassLikeKind>,
      *      name: string,
+     *      line: int,
      *      cases: array<string, array{line: int}>,
      *      constants: array<string, array{line: int}>,
      *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
@@ -139,6 +141,7 @@ final class ClassDefinitionCollector implements Collector
         return [
             'kind' => $kind,
             'name' => $typeName,
+            'line' => $node->name !== null ? $node->name->getStartLine() : $node->getStartLine(),
             'methods' => $methods,
             'cases' => $cases,
             'constants' => $constants,

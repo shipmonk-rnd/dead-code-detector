@@ -80,6 +80,7 @@ final class CollectedUsage
             $memberRef->getMemberName(),
             $memberRef->isPossibleDescendant(),
             $memberRef instanceof ClassConstantRef ? $this->serializeTrinary($memberRef->isEnumCase()) : null,
+            $origin->isOnlyIfClassIsUsed(),
         ];
 
         try {
@@ -95,7 +96,7 @@ final class CollectedUsage
     ): self
     {
         try {
-            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null} $result */
+            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string|null, bool, int|null, bool} $result */
             $result = json_decode($data, associative: true, depth: 2, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new LogicException(
@@ -122,6 +123,7 @@ final class CollectedUsage
             $memberName,
             $possibleDescendant,
             $isEnumCase,
+            $onlyIfClassIsUsed,
         ] = $result;
 
         try {
@@ -134,6 +136,7 @@ final class CollectedUsage
                 $originLine,
                 $originProvider,
                 $originNote,
+                $onlyIfClassIsUsed,
             );
 
             $usage = match (MemberType::from($memberType)) {
@@ -155,6 +158,10 @@ final class CollectedUsage
                     new ClassPropertyRef($className, $memberName, $possibleDescendant),
                     AccessType::from($accessType),
                     $callsHook,
+                ),
+                MemberType::CLASS_LIKE => new ClassUsage(
+                    $origin,
+                    new ClassRef($className ?? throw new LogicException('Deserialization failure: class usage without class name')),
                 ),
             };
         } catch (TypeError | ValueError $e) {

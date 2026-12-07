@@ -5,6 +5,7 @@ namespace ShipMonk\PHPStan\DeadCode\Provider;
 use LogicException;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
+use ReflectionClass;
 use ReflectionClassConstant;
 use ReflectionEnumUnitCase;
 use ReflectionException;
@@ -26,6 +27,17 @@ final class ApiPhpDocUsageProvider extends ReflectionBasedMemberUsageProvider im
         private readonly array $analysedPaths,
     )
     {
+    }
+
+    protected function shouldMarkClassAsUsed(ReflectionClass $class): ?VirtualUsageData
+    {
+        $reflectionClass = $this->reflectionProvider->getClass($class->getName());
+
+        if (!$this->isOutsideAnalysedPaths($reflectionClass) && $this->isApiClass($reflectionClass)) {
+            return VirtualUsageData::withNote("Class {$reflectionClass->getName()} is public @api");
+        }
+
+        return null;
     }
 
     public function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData

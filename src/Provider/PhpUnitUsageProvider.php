@@ -13,6 +13,8 @@ use PHPStan\PhpDocParser\Parser\TokenIterator;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use function count;
 use function explode;
@@ -65,6 +67,14 @@ final class PhpUnitUsageProvider implements ActivatableUsageProvider
         $usages = [];
         $className = $classReflection->getName();
 
+        if (!$classReflection->isAbstract()) {
+            // the runner finds test classes by a directory scan, the class can also only inherit its tests
+            $usages[] = new ClassUsage(
+                UsageOrigin::createVirtual($this, VirtualUsageData::withNote('Test case class, loaded by PHPUnit runner')),
+                new ClassRef($className),
+            );
+        }
+
         foreach ($classReflection->getNativeReflection()->getMethods() as $method) {
             if ($method->isPrivate()) {
                 continue;
@@ -96,16 +106,16 @@ final class PhpUnitUsageProvider implements ActivatableUsageProvider
                         $providerClassName = ltrim($parts[0], '\\');
                         $usages[] = $this->createUsage($providerClassName, $parts[1], "External data provider method (annotation), used by $className::$methodName", possibleDescendant: false);
                     } else {
-                        $usages[] = $this->createUsage($className, $dataProvider, "Data provider method, used by $methodName", possibleDescendant: true);
+                        $usages[] = $this->createUsage($className, $dataProvider, "Data provider method, used by $methodName", possibleDescendant: true, onlyIfClassIsUsed: true);
                     }
                 }
 
                 foreach ($localDataProviderMethods as $dataProvider) {
-                    $usages[] = $this->createUsage($className, $dataProvider, "Data provider method, used by $methodName", possibleDescendant: true);
+                    $usages[] = $this->createUsage($className, $dataProvider, "Data provider method, used by $methodName", possibleDescendant: true, onlyIfClassIsUsed: true);
                 }
             }
 
-            $usages[] = $this->createUsage($className, $methodName, 'Test method', possibleDescendant: false);
+            $usages[] = $this->createUsage($className, $methodName, 'Test method', possibleDescendant: false, onlyIfClassIsUsed: true);
         }
 
         return $usages;
@@ -248,16 +258,21 @@ final class PhpUnitUsageProvider implements ActivatableUsageProvider
     /**
      * PHPUnit resolves data providers on the concrete test class, so a provider referenced
      * from an inherited test method may be implemented in a descendant.
+     *
+     * @param bool $onlyIfClassIsUsed PHPUnit runs the methods of a test class only for its concrete classes
      */
     private function createUsage(
         string $className,
         string $methodName,
         string $reason,
         bool $possibleDescendant,
+        bool $onlyIfClassIsUsed = false,
     ): ClassMethodUsage
     {
+        $usageData = VirtualUsageData::withNote($reason);
+
         return new ClassMethodUsage(
-            UsageOrigin::createVirtual($this, VirtualUsageData::withNote($reason)),
+            UsageOrigin::createVirtual($this, $onlyIfClassIsUsed ? $usageData->onlyIfClassIsUsed() : $usageData),
             new ClassMethodRef(
                 $className,
                 $methodName,

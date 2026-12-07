@@ -8,5 +8,6 @@ enum MemberType: int
     case METHOD = 1;
     case CONSTANT = 2;
     case PROPERTY = 3;
+    case CLASS_LIKE = 4;
 
 }

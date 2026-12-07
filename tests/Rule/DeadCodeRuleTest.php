@@ -34,6 +34,7 @@ use ReflectionMethod;
 use ReflectionProperty;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Collector\ClassDefinitionCollector;
+use ShipMonk\PHPStan\DeadCode\Collector\ClassReferenceCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ConstantFetchCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\PropertyAccessCollector;
@@ -128,6 +129,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     private bool $detectNeverWrittenProperties = true;
 
+    private bool $detectDeadClasses = false;
+
     private ?DeadCodeRule $rule = null;
 
     private ?UsageCacheStorage $usageCacheStorage = null;
@@ -156,6 +159,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 $this->detectDeadEnumCases,
                 $this->detectNeverReadProperties,
                 $this->detectNeverWrittenProperties,
+                $this->detectDeadClasses,
                 !$this->emitErrorsInGroups,
                 new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null),
             );
@@ -184,6 +188,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             new MethodCallCollector($usageCacheStorage, $this->getMemberUsageExcluders()),
             new ConstantFetchCollector($usageCacheStorage, $reflectionProvider, self::getContainer()->getByType(FileTypeMapper::class), $this->getMemberUsageExcluders()),
             new PropertyAccessCollector($usageCacheStorage, $reflectionProvider, [__DIR__ . '/data/'], $this->getMemberUsageExcluders()),
+            new ClassReferenceCollector($usageCacheStorage, $reflectionProvider, self::getContainer()->getByType(FileTypeMapper::class), $this->detectDeadClasses, [__DIR__ . '/data/'], $this->getMemberUsageExcluders()),
         ];
     }
 
@@ -219,6 +224,41 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     ): void
     {
         $this->doTestDead($files, $requirementsMet);
+    }
+
+    /**
+     * @param string|non-empty-list<string> $files
+     */
+    #[DataProvider('provideDeadClassFiles')]
+    public function testDeadClasses($files): void
+    {
+        $this->detectDeadClasses = true;
+        $this->emitErrorsInGroups = false;
+        $this->doTestDead($files, requirementsMet: true);
+    }
+
+    /**
+     * @param string|non-empty-list<string> $files
+     */
+    #[DataProvider('provideDeadClassFiles')]
+    public function testDeadClassesWithGroups($files): void
+    {
+        $this->detectDeadClasses = true;
+        $this->doTestDead($files, requirementsMet: true);
+    }
+
+    /**
+     * @return Traversable<string, array{string|non-empty-list<string>}>
+     */
+    public static function provideDeadClassFiles(): Traversable
+    {
+        yield 'references' => [__DIR__ . '/data/classes/references.php'];
+        yield 'dead-chain' => [__DIR__ . '/data/classes/dead-chain.php'];
+        yield 'conditional' => [__DIR__ . '/data/classes/conditional.php'];
+        yield 'descendant' => [__DIR__ . '/data/classes/descendant.php'];
+        yield 'mixed' => [__DIR__ . '/data/classes/mixed.php'];
+        yield 'providers' => [__DIR__ . '/data/classes/providers.php'];
+        yield 'excluder-tests' => [[__DIR__ . '/data/excluders/tests/src/classes.php', __DIR__ . '/data/excluders/tests/tests/classes.php']];
     }
 
     public function testVendorInPharOutsideVendorDir(): void
@@ -1490,7 +1530,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
                 // @phpstan-ignore phpstanApi.constructor
                 $result[] = new Error(
-                    $buildMainErrorMessages($blackMember),
+                    $buildMainErrorMessages($blackMember) . $blackMember->getExclusionMessage(),
                     $blackMember->getFile(),
                     $blackMember->getLine(),
                     true,

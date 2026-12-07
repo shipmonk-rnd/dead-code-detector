@@ -26,6 +26,7 @@ use PHPStan\Type\Doctrine\Query\QueryType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeTraverser;
 use PHPStan\Type\UnionType;
+use ReflectionClass as NativeReflectionClass;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantUsage;
@@ -34,6 +35,8 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use Throwable;
@@ -234,6 +237,15 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
 
         $usages = [];
 
+        $classUsageNote = $this->shouldMarkClassAsUsed($nativeReflection);
+
+        if ($classUsageNote !== null) {
+            $usages[] = new ClassUsage(
+                UsageOrigin::createVirtual($this, VirtualUsageData::withNote($classUsageNote)),
+                new ClassRef($classReflection->getName()),
+            );
+        }
+
         foreach ($nativeReflection->getProperties() as $nativePropertyReflection) {
             $propertyName = $nativePropertyReflection->name;
             $propertyReflection = $classReflection->getProperty($propertyName, $scope);
@@ -315,6 +327,26 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         }
 
         return $usages;
+    }
+
+    /**
+     * Removal of a mapped class needs a schema change, and Doctrine loads migrations by a directory scan.
+     *
+     * @param NativeReflectionClass<object> $class
+     */
+    private function shouldMarkClassAsUsed(NativeReflectionClass $class): ?string
+    {
+        foreach ($class->getAttributes() as $attribute) {
+            if (in_array($attribute->getName(), ['Doctrine\ORM\Mapping\Entity', 'Doctrine\ORM\Mapping\Embeddable', 'Doctrine\ORM\Mapping\MappedSuperclass'], true)) {
+                return 'Doctrine ORM mapped class';
+            }
+        }
+
+        if (!$class->isAbstract() && $class->isSubclassOf('Doctrine\Migrations\AbstractMigration')) {
+            return 'Doctrine migration, loaded from migrations directory';
+        }
+
+        return null;
     }
 
     private function shouldMarkMethodAsUsed(ReflectionMethod $method): ?string

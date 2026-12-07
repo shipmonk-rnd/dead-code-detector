@@ -51,6 +51,7 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
                 && $fileSpecificError->getIdentifier() !== DeadCodeRule::IDENTIFIER_ENUM_CASE
                 && $fileSpecificError->getIdentifier() !== DeadCodeRule::IDENTIFIER_PROPERTY_NEVER_READ
                 && $fileSpecificError->getIdentifier() !== DeadCodeRule::IDENTIFIER_PROPERTY_NEVER_WRITTEN
+                && $fileSpecificError->getIdentifier() !== DeadCodeRule::IDENTIFIER_CLASS
             ) {
                 continue;
             }
@@ -62,6 +63,10 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
             foreach ($metadata as ['blackMember' => $blackMember, 'excludedUsages' => $excludedUsages]) {
                 $className = $blackMember->getMember()->getClassName();
                 $memberName = $blackMember->getMember()->getMemberName();
+
+                if ($memberName === null) {
+                    continue; // TODO removal of a whole dead class (and of its file) is not supported yet
+                }
                 $file = $blackMember->getFile();
                 $type = $blackMember->getMember()->getMemberType()->value;
 
@@ -134,6 +139,7 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
             MemberType::METHOD => 'method',
             MemberType::CONSTANT => 'constant',
             MemberType::PROPERTY => 'property',
+            MemberType::CLASS_LIKE => 'class',
         };
     }
 

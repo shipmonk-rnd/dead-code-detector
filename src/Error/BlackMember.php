@@ -4,11 +4,13 @@ namespace ShipMonk\PHPStan\DeadCode\Error;
 
 use LogicException;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
+use ShipMonk\PHPStan\DeadCode\Enum\ClassLikeKind;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule;
 use function array_keys;
@@ -24,13 +26,15 @@ final class BlackMember
     private array $excludedUsages = [];
 
     /**
-     * @param ClassMemberRef<string, string> $member
+     * @param ClassMemberRef<string, string>|ClassRef $member
+     * @param ClassLikeKind|null $classLikeKind Set only when the member is the class-like itself
      */
     public function __construct(
         private readonly ClassMemberRef $member,
         private readonly AccessType $accessType,
         private readonly string $file,
         private readonly int $line,
+        private readonly ?ClassLikeKind $classLikeKind = null,
     )
     {
         if ($member->isPossibleDescendant()) {
@@ -43,7 +47,7 @@ final class BlackMember
     }
 
     /**
-     * @return ClassMemberRef<string, string>
+     * @return ClassMemberRef<string, string>|ClassRef
      */
     public function getMember(): ClassMemberRef
     {
@@ -53,6 +57,16 @@ final class BlackMember
     public function getAccessType(): AccessType
     {
         return $this->accessType;
+    }
+
+    public function toHumanString(): string
+    {
+        if ($this->member instanceof ClassRef) {
+            $kind = $this->classLikeKind ?? ClassLikeKind::CLASSS;
+            return "{$kind->value} {$this->member->toHumanString()}";
+        }
+
+        return $this->member->toHumanString();
     }
 
     public function getFile(): string
@@ -91,6 +105,9 @@ final class BlackMember
 
         } elseif ($this->member instanceof ClassMethodRef) {
             return DeadCodeRule::IDENTIFIER_METHOD;
+
+        } elseif ($this->member instanceof ClassRef) {
+            return DeadCodeRule::IDENTIFIER_CLASS;
 
         } elseif ($this->member instanceof ClassPropertyRef) {
             return $this->accessType === AccessType::READ

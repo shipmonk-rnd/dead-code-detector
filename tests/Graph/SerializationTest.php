@@ -47,7 +47,7 @@ final class SerializationTest extends TestCase
                 ),
                 'excluder',
             ),
-            '["excluder",2,1,true,"Clazz","method",1,1,"_",7,null,null,null,"CONSTANT",true,-1]',
+            '["excluder",2,1,true,"Clazz","method",1,1,"_",7,null,null,null,"CONSTANT",true,-1,false]',
         ];
 
         yield 'path differs' => [
@@ -59,7 +59,31 @@ final class SerializationTest extends TestCase
                 ),
                 'excluder',
             ),
-            '["excluder",2,1,true,"Clazz","method",1,1,"\/app\/index.php",7,null,null,null,"CONSTANT",true,0]',
+            '["excluder",2,1,true,"Clazz","method",1,1,"\/app\/index.php",7,null,null,null,"CONSTANT",true,0,false]',
+        ];
+
+        yield 'class usage from class-level code' => [
+            '/app/index.php',
+            new CollectedUsage(
+                new ClassUsage(
+                    new UsageOrigin(className: 'Clazz', memberName: null, memberType: null, accessType: null, fileName: '/app/index.php', line: 7, provider: null, note: null),
+                    new ClassRef('Other'),
+                ),
+                null,
+            ),
+            '[null,4,1,true,"Clazz",null,null,null,"_",7,null,null,"Other",null,false,null,false]',
+        ];
+
+        yield 'virtual usage that needs a used class' => [
+            '/app/index.php',
+            new CollectedUsage(
+                new ClassMethodUsage(
+                    new UsageOrigin(className: null, memberName: null, memberType: null, accessType: null, fileName: null, line: null, provider: 'Provider', note: 'note', onlyIfClassIsUsed: true),
+                    new ClassMethodRef('Clazz', 'method', possibleDescendant: false),
+                ),
+                null,
+            ),
+            '[null,1,1,true,null,null,null,null,null,null,"Provider","note","Clazz","method",false,null,true]',
         ];
     }
 

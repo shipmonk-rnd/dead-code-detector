@@ -3,6 +3,7 @@
 namespace ShipMonk\PHPStan\DeadCode\Provider;
 
 use PHPStan\DependencyInjection\Container;
+use ReflectionClass;
 use ReflectionMethod;
 
 final class PhpStanUsageProvider extends ReflectionBasedMemberUsageProvider implements ActivatableUsageProvider
@@ -18,6 +19,15 @@ final class PhpStanUsageProvider extends ReflectionBasedMemberUsageProvider impl
     public function isEnabled(): bool
     {
         return $this->enabled;
+    }
+
+    protected function shouldMarkClassAsUsed(ReflectionClass $class): ?VirtualUsageData
+    {
+        if ($this->container->findServiceNamesByType($class->getName()) !== []) {
+            return VirtualUsageData::withNote('Registered in PHPStan DI container');
+        }
+
+        return null;
     }
 
     public function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData

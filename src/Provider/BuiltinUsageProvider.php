@@ -99,7 +99,8 @@ final class BuiltinUsageProvider extends ReflectionBasedMemberUsageProvider impl
     private function createUsageNote(Reflector $member): VirtualUsageData
     {
         $memberString = ucfirst(ReflectionHelper::getMemberType($member));
-        return VirtualUsageData::withNote("$memberString overrides builtin one, thus is assumed to be used by some PHP code.");
+        return VirtualUsageData::withNote("$memberString overrides builtin one, thus is assumed to be used by some PHP code.")
+            ->onlyIfClassIsUsed(); // PHP calls the member only on a class that some code refers to
     }
 
     public function isEnabled(): bool

@@ -63,7 +63,8 @@ final class VendorUsageProvider extends ReflectionBasedMemberUsageProvider imple
     {
         $reflectionClass = $member->getDeclaringClass();
         $memberString = ucfirst(ReflectionHelper::getMemberType($member));
-        $usage = VirtualUsageData::withNote($memberString . ' overrides vendor one, thus is expected to be used by vendor code');
+        $usage = VirtualUsageData::withNote($memberString . ' overrides vendor one, thus is expected to be used by vendor code')
+            ->onlyIfClassIsUsed(); // vendor code calls the member only on a class that it knows from some reference or config
 
         do {
             if ($this->isForeignMember($reflectionClass, $member)) {

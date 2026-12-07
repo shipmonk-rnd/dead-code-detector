@@ -32,6 +32,7 @@ final class UsageOrigin
         private readonly ?int $line,
         private readonly ?string $provider,
         private readonly ?string $note,
+        private readonly bool $onlyIfClassIsUsed = false,
     )
     {
     }
@@ -53,6 +54,7 @@ final class UsageOrigin
             line: null,
             provider: $provider::class,
             note: $data->getNote(),
+            onlyIfClassIsUsed: $data->isOnlyIfClassIsUsed(),
         );
     }
 
@@ -73,7 +75,7 @@ final class UsageOrigin
 
         if (!$scope->isInClass() || !$isMethodOrHook) {
             return new self(
-                className: null,
+                className: $scope->isInClass() ? $scope->getClassReflection()->getName() : null, // class-level code, e.g. constant value or property type
                 memberName: null,
                 memberType: null,
                 accessType: null,
@@ -136,6 +138,24 @@ final class UsageOrigin
     public function getNote(): ?string
     {
         return $this->note;
+    }
+
+    /**
+     * True for a virtual usage that applies only if some other code uses the class of the member.
+     */
+    public function isOnlyIfClassIsUsed(): bool
+    {
+        return $this->onlyIfClassIsUsed;
+    }
+
+    /**
+     * True for code that is inside a class, but outside of its methods and property hooks.
+     *
+     * @phpstan-assert-if-true !null $this->getClassName()
+     */
+    public function isClassLevel(): bool
+    {
+        return $this->className !== null && $this->memberName === null;
     }
 
     /**

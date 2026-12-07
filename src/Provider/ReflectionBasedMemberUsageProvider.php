@@ -7,6 +7,7 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Node\InClassNode;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\TrinaryLogic;
+use ReflectionClass;
 use ReflectionClassConstant;
 use ReflectionEnum;
 use ReflectionEnumUnitCase;
@@ -20,6 +21,8 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use function array_merge;
 
@@ -38,6 +41,7 @@ abstract class ReflectionBasedMemberUsageProvider implements MemberUsageProvider
             $classReflection = $node->getClassReflection();
 
             return array_merge(
+                $this->getClassUsages($classReflection),
                 $this->getMethodUsages($classReflection),
                 $this->getConstantUsages($classReflection),
                 $this->getEnumCaseUsages($classReflection),
@@ -46,6 +50,17 @@ abstract class ReflectionBasedMemberUsageProvider implements MemberUsageProvider
         }
 
         return [];
+    }
+
+    /**
+     * Marks the class-like itself as used, even when no code refers to it.
+     * Use this for a class that some tool finds on its own, for example by a directory scan or from a config file.
+     *
+     * @param ReflectionClass<object> $class
+     */
+    protected function shouldMarkClassAsUsed(ReflectionClass $class): ?VirtualUsageData
+    {
+        return null; // Expected to be overridden by subclasses.
     }
 
     protected function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData
@@ -71,6 +86,26 @@ abstract class ReflectionBasedMemberUsageProvider implements MemberUsageProvider
     protected function shouldMarkPropertyAsWritten(ReflectionProperty $property): ?VirtualUsageData
     {
         return null; // Expected to be overridden by subclasses.
+    }
+
+    /**
+     * @return list<ClassUsage>
+     */
+    private function getClassUsages(ClassReflection $classReflection): array
+    {
+        $nativeClassReflection = $classReflection->getNativeReflection();
+        $usage = $this->shouldMarkClassAsUsed($nativeClassReflection);
+
+        if ($usage === null) {
+            return [];
+        }
+
+        return [
+            new ClassUsage(
+                UsageOrigin::createVirtual($this, $usage),
+                new ClassRef($nativeClassReflection->getName()),
+            ),
+        ];
     }
 
     /**

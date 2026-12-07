@@ -14,6 +14,7 @@ use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\TrinaryLogic;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Collector\ClassDefinitionCollector;
+use ShipMonk\PHPStan\DeadCode\Collector\ClassReferenceCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ConstantFetchCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\PropertyAccessCollector;
@@ -28,9 +29,9 @@ use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberRef;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
@@ -41,12 +42,15 @@ use function array_merge;
 use function array_slice;
 use function array_unique;
 use function array_values;
+use function count;
 use function in_array;
 use function ksort;
 use function sort;
 use function str_starts_with;
 use function strcasecmp;
+use function strpos;
 use function strtolower;
+use function substr;
 
 /**
  * @implements Rule<CollectedDataNode>
@@ -59,6 +63,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     public const IDENTIFIER_ENUM_CASE = 'shipmonk.deadEnumCase';
     public const IDENTIFIER_PROPERTY_NEVER_READ = 'shipmonk.deadProperty.neverRead';
     public const IDENTIFIER_PROPERTY_NEVER_WRITTEN = 'shipmonk.deadProperty.neverWritten';
+    public const IDENTIFIER_CLASS = 'shipmonk.deadClass';
 
     private const UNSUPPORTED_MAGIC_METHODS = [
         '__invoke' => null,
@@ -87,6 +92,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      *      kind: value-of<ClassLikeKind>,
      *      name: string,
      *      file: string,
+     *      line: int,
      *      cases: array<string, array{line: int}>,
      *      constants: array<string, array{line: int}>,
      *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
@@ -106,7 +112,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     private array $traitMembers = [];
 
     /**
-     * @var array<string, list<string>>
+     * cacheKey => [memberKeys, number of leading memberKeys that the referenced class itself resolves to (the rest comes from its descendants)]
+     *
+     * @var array<string, array{list<string>, int}>
      */
     private array $memberAlternativesCache = [];
 
@@ -131,6 +139,40 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private array $usageGraph = [];
 
+    /**
+     * Same as $usageGraph, but the callee is reached only when its class is alive as well.
+     * Used for usages that do not name the class of the callee: calls over an ancestor or over an unknown type,
+     * and virtual usages that apply only if the class is used.
+     *
+     * callerKey => array<calleeKey, propagating>
+     *
+     * @var array<string, array<string, bool>>
+     */
+    private array $gatedUsageGraph = [];
+
+    /**
+     * Gated callees of already reached callers that wait until their class is reached
+     *
+     * classKey => array<calleeKey, array{callerKey or null for an entry point, propagating}>
+     *
+     * @var array<string, array<string, array{string|null, bool}>>
+     */
+    private array $pendingGatedCallees = [];
+
+    /**
+     * memberKey => key of its class
+     *
+     * @var array<string, string>
+     */
+    private array $classKeysOfMemberKeys = [];
+
+    /**
+     * classKey => keys of its dead members, filled only for dead classes
+     *
+     * @var array<string, list<string>>
+     */
+    private array $deadMemberKeysOfDeadClasses = [];
+
     public function __construct(
         private readonly DebugUsagePrinter $debugUsagePrinter,
         UsageCacheStorage $usageCacheStorage,
@@ -140,6 +182,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         private readonly bool $detectDeadEnumCases,
         private readonly bool $detectNeverReadProperties,
         private readonly bool $detectNeverWrittenProperties,
+        private readonly bool $detectDeadClasses,
         private readonly bool $reportTransitivelyDeadMethodAsSeparateError,
         BackwardCompatibilityChecker $checker,
     )
@@ -173,6 +216,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                     'kind' => $typeData['kind'],
                     'name' => $typeName,
                     'file' => $file,
+                    'line' => $typeData['line'],
                     'cases' => $typeData['cases'],
                     'constants' => $typeData['constants'],
                     'properties' => $typeData['properties'],
@@ -197,6 +241,14 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $this->fillTraitConstantUsages($typeName, $this->getTraitUsages($typeName), $this->getTypeConstants($typeName));
             $this->fillTraitPropertyUsages($typeName, $this->getTraitUsages($typeName), $this->getTypeProperties($typeName));
             $this->fillClassHierarchy($typeName, $ancestorNames);
+
+            if ($this->detectDeadClasses && $typeDefinition['kind'] !== ClassLikeKind::TRAIT->value) { // PHPStan reports unused traits natively
+                $classRef = new ClassRef($typeName);
+
+                foreach ($classRef->toKeys(AccessType::READ) as $classKey) {
+                    $this->blackMembers[$classKey] = new BlackMember($classRef, AccessType::READ, $file, $typeDefinition['line'], ClassLikeKind::from($typeDefinition['kind']));
+                }
+            }
 
             foreach ($methods as $methodName => $methodData) {
                 $methodRef = new ClassMethodRef($typeName, $methodName, possibleDescendant: false);
@@ -263,14 +315,19 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
+        $this->gatedUsageGraph = [];
+        $this->pendingGatedCallees = [];
+        $this->classKeysOfMemberKeys = [];
+        $this->deadMemberKeysOfDeadClasses = [];
 
         return $errors;
     }
 
     /**
      * Yields each usage right after unpack, so that the rule does not hold all usages at the same time.
+     * The key tells if the usage is a usage over an unknown type that the rule expanded to a known class.
      *
-     * @return iterable<CollectedUsage>
+     * @return iterable<bool, CollectedUsage>
      */
     private function getKnownCollectedUsages(CollectedDataNode $node): iterable
     {
@@ -279,6 +336,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             ProvidedUsagesCollector::class,
             ConstantFetchCollector::class,
             PropertyAccessCollector::class,
+            ClassReferenceCollector::class,
         ];
 
         foreach ($usageCollectors as $usageCollector) {
@@ -299,7 +357,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                                 continue;
                             }
 
-                            yield $collectedUsage;
+                            yield false => $collectedUsage;
                         }
                     }
                 }
@@ -323,7 +381,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                     $normalizedMemberName = $this->getNormalizedMemberName($memberType, $memberName);
 
                     foreach ($this->mixedClassNameUsages[$memberType][$normalizedMemberName] ?? [] as $mixedUsage) {
-                        yield $mixedUsage->concretizeMixedClassNameUsage($typeName);
+                        yield true => $mixedUsage->concretizeMixedClassNameUsage($typeName);
                     }
                 }
             }
@@ -331,42 +389,62 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param iterable<CollectedUsage> $knownCollectedUsages
+     * @param iterable<bool, CollectedUsage> $knownCollectedUsages
      * @return list<IdentifierRuleError>
      */
     private function processKnownCollectedUsages(iterable $knownCollectedUsages): array
     {
         /** @var array<string, true> $whiteMembers */
         $whiteMembers = [];
-        /** @var list<CollectedUsage> $excludedMemberUsages */
+        /** @var list<array{CollectedUsage, bool}> $excludedMemberUsages */
         $excludedMemberUsages = [];
         $previousOrigin = null;
         $alternativeOriginKeys = [];
 
-        foreach ($knownCollectedUsages as $collectedUsage) {
+        foreach ($knownCollectedUsages as $isConcretizedMixedUsage => $collectedUsage) {
             if ($collectedUsage->isExcluded()) {
-                $excludedMemberUsages[] = $collectedUsage;
+                $excludedMemberUsages[] = [$collectedUsage, $isConcretizedMixedUsage];
                 continue;
             }
 
             $memberUsage = $collectedUsage->getUsage();
+            $memberRef = $memberUsage->getMemberRef();
             $accessType = $memberUsage->getAccessType();
             $origin = $memberUsage->getOrigin();
-            $isWhite = $this->isConsideredWhite($memberUsage);
             $isPropagating = $memberUsage->isPropagating();
 
-            $alternativeMemberKeys = $this->getAlternativeMemberKeys($memberUsage->getMemberRef(), $accessType);
+            [$alternativeMemberKeys, $ownMemberKeysCount] = $this->resolveAlternativeMemberKeys($memberRef, $accessType);
 
             // usages arrive grouped by their origin, so the keys of the previous origin usually apply
             if ($previousOrigin === null || !$this->isSameOriginMember($origin, $previousOrigin)) {
-                $alternativeOriginKeys = $origin->hasClassMemberRef()
-                    ? $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType())
-                    : [];
+                $alternativeOriginKeys = $this->getOriginKeys($origin);
                 $previousOrigin = $origin;
             }
 
-            foreach ($alternativeMemberKeys as $alternativeMemberKey) {
+            $isWhite = $this->isConsideredWhite($origin, $alternativeOriginKeys);
+            $isClassUsage = $memberRef instanceof ClassRef;
+
+            // such usage does not name the class, so it reaches the member only when something else uses the class
+            $needsUsedClass = $this->detectDeadClasses
+                && !$isClassUsage
+                && ($isConcretizedMixedUsage || $origin->isOnlyIfClassIsUsed());
+
+            foreach ($alternativeMemberKeys as $index => $alternativeMemberKey) {
+                $isGated = $needsUsedClass
+                    || ($this->detectDeadClasses && !$isClassUsage && $index >= $ownMemberKeysCount); // member of a descendant
+
                 foreach ($alternativeOriginKeys as $alternativeOriginKey) {
+                    if ($isGated) {
+                        $edgePropagates = $this->gatedUsageGraph[$alternativeOriginKey][$alternativeMemberKey] ?? null;
+
+                        if ($edgePropagates === null || (!$edgePropagates && $isPropagating)) {
+                            $this->gatedUsageGraph[$alternativeOriginKey][$alternativeMemberKey] = $isPropagating;
+                            $this->debugUsagePrinter->recordEdgeUsage($alternativeOriginKey, $alternativeMemberKey, $memberUsage);
+                        }
+
+                        continue;
+                    }
+
                     $edgePropagates = $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] ?? null;
 
                     if ($edgePropagates === null || (!$edgePropagates && $isPropagating)) {
@@ -376,8 +454,34 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 }
 
                 if ($isWhite) {
-                    $whiteMembers[$alternativeMemberKey] = true;
+                    if ($isGated) {
+                        $this->pendingGatedCallees[$this->getClassKeyOfMemberKey($alternativeMemberKey)][$alternativeMemberKey] = [null, true];
+                    } else {
+                        $whiteMembers[$alternativeMemberKey] = true;
+                    }
+
                     $this->debugUsagePrinter->recordEntryUsage($alternativeMemberKey, $memberUsage);
+                }
+            }
+
+            if ($this->detectDeadClasses && !$isClassUsage && !$needsUsedClass) {
+                // the usage names the class (in code or as the type of an expression), so it uses the class as well
+                $className = $memberRef->getClassName();
+
+                if ($className !== null && isset($this->typeDefinitions[$className])) {
+                    $classKey = ClassRef::buildKey($className);
+
+                    foreach ($alternativeOriginKeys as $alternativeOriginKey) {
+                        if (!isset($this->usageGraph[$alternativeOriginKey][$classKey])) {
+                            $this->usageGraph[$alternativeOriginKey][$classKey] = true;
+                            $this->debugUsagePrinter->recordEdgeUsage($alternativeOriginKey, $classKey, $memberUsage);
+                        }
+                    }
+
+                    if ($isWhite) {
+                        $whiteMembers[$classKey] = true;
+                        $this->debugUsagePrinter->recordEntryUsage($classKey, $memberUsage);
+                    }
                 }
             }
 
@@ -402,10 +506,20 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             }
         }
 
-        foreach ($excludedMemberUsages as $excludedMemberUsage) {
+        foreach ($excludedMemberUsages as [$excludedMemberUsage, $isConcretizedMixedUsage]) {
             $excludedMemberRef = $excludedMemberUsage->getUsage()->getMemberRef();
             $accessType = $excludedMemberUsage->getUsage()->getAccessType();
             $alternativeExcludedMemberKeys = $this->getAlternativeMemberKeys($excludedMemberRef, $accessType);
+
+            if (
+                $this->detectDeadClasses
+                && !$isConcretizedMixedUsage
+                && !$excludedMemberUsage->getUsage()->getOrigin()->isOnlyIfClassIsUsed()
+                && !$excludedMemberRef instanceof ClassRef
+                && $excludedMemberRef->getClassName() !== null
+            ) {
+                $alternativeExcludedMemberKeys[] = ClassRef::buildKey($excludedMemberRef->getClassName()); // such usage of a member is a usage of its class too
+            }
 
             foreach ($alternativeExcludedMemberKeys as $alternativeExcludedMemberKey) {
                 if (!isset($this->blackMembers[$alternativeExcludedMemberKey])) {
@@ -569,8 +683,26 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         AccessType $accessType,
     ): array
     {
+        return $this->resolveAlternativeMemberKeys($member, $accessType)[0];
+    }
+
+    /**
+     * @param ClassMemberRef<?string, ?string> $member
+     * @return array{list<string>, int} The keys, and the number of leading keys that the referenced class itself resolves to
+     */
+    private function resolveAlternativeMemberKeys(
+        ClassMemberRef $member,
+        AccessType $accessType,
+    ): array
+    {
         if (!$member->hasKnownClass()) {
             throw new LogicException('Those were eliminated above, should never happen');
+        }
+
+        if ($member instanceof ClassRef) {
+            return isset($this->typeDefinitions[$member->getClassName()])
+                ? [$member->toKeys($accessType), 1]
+                : [[], 0];
         }
 
         $cacheKey = $this->buildCacheKey($member, $accessType);
@@ -585,26 +717,68 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             ...$descendantsToCheck,
         ];
 
-        $result = [];
+        $keys = [];
+        $ownKeysCount = 0;
 
-        foreach ($meAndDescendants as $className) {
+        foreach ($meAndDescendants as $index => $className) {
             if ($member->getMemberName() !== null) {
                 foreach ($this->findDefinerKeys($member->withKnownNames($className, $member->getMemberName()), $accessType) as $definerKey) {
-                    $result[] = $definerKey;
+                    $keys[$definerKey] = true;
                 }
 
             } else {
                 foreach ($this->getPossibleDefinerKeys($member->withKnownClass($className), $accessType) as $possibleDefinerKey) {
-                    $result[] = $possibleDefinerKey;
+                    $keys[$possibleDefinerKey] = true;
                 }
+            }
+
+            if ($index === 0) {
+                $ownKeysCount = count($keys);
             }
         }
 
-        $result = array_values(array_unique($result));
+        $result = [array_keys($keys), $ownKeysCount];
 
         $this->memberAlternativesCache[$cacheKey] = $result;
 
         return $result;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getOriginKeys(UsageOrigin $origin): array
+    {
+        if ($origin->hasClassMemberRef()) {
+            return $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType());
+        }
+
+        if (
+            $this->detectDeadClasses
+            && $origin->isClassLevel()
+            && !$this->isAnonymousClass($origin->getClassName())
+            && isset($this->typeDefinitions[$origin->getClassName()])
+        ) {
+            return [ClassRef::buildKey($origin->getClassName())];
+        }
+
+        return [];
+    }
+
+    private function getClassKeyOfMemberKey(string $memberKey): string
+    {
+        if (isset($this->classKeysOfMemberKeys[$memberKey])) {
+            return $this->classKeysOfMemberKeys[$memberKey];
+        }
+
+        $classNameStart = strpos($memberKey, '/');
+        $classNameEnd = strpos($memberKey, '::');
+
+        if ($classNameStart === false || $classNameEnd === false) {
+            throw new LogicException("Invalid member key: '$memberKey'");
+        }
+
+        return $this->classKeysOfMemberKeys[$memberKey] = ClassRef::buildKey(substr($memberKey, $classNameStart + 1, $classNameEnd - $classNameStart - 1));
     }
 
     private function isSameOriginMember(
@@ -786,21 +960,57 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         foreach ($callees as $calleeKey => $shouldPropagate) {
-            $visitedWithPropagation = $visited[$calleeKey] ?? null; // null = not visited yet
+            $this->walkEdge($callerKey, $calleeKey, $shouldPropagate, $visited, $callers);
+        }
 
-            $revisitAddsNothing = match ($visitedWithPropagation) {
-                null => false, // never visited: always enter
-                false => !$shouldPropagate, // visited weakly: only an upgrade adds something
-                true => true, // visited strongly: nothing left to mark
-            };
+        foreach ($this->gatedUsageGraph[$callerKey] ?? [] as $calleeKey => $shouldPropagate) {
+            $classKey = $this->getClassKeyOfMemberKey($calleeKey);
 
-            if ($revisitAddsNothing) {
+            if (isset($visited[$classKey])) {
+                $this->walkEdge($callerKey, $calleeKey, $shouldPropagate, $visited, $callers);
                 continue;
             }
 
-            $callers[$calleeKey] = $callerKey;
-            $this->markReachableAsWhite($calleeKey, $visited, $callers, $shouldPropagate);
+            $shouldPropagate = $shouldPropagate || ($this->pendingGatedCallees[$classKey][$calleeKey][1] ?? false);
+            $this->pendingGatedCallees[$classKey][$calleeKey] = [$callerKey, $shouldPropagate];
         }
+
+        if (isset($this->pendingGatedCallees[$callerKey])) { // the caller is a class that the pending callees waited for
+            $pendingCallees = $this->pendingGatedCallees[$callerKey];
+            unset($this->pendingGatedCallees[$callerKey]);
+
+            foreach ($pendingCallees as $calleeKey => [$pendingCallerKey, $shouldPropagate]) {
+                $this->walkEdge($pendingCallerKey, $calleeKey, $shouldPropagate, $visited, $callers);
+            }
+        }
+    }
+
+    /**
+     * @param array<string, bool> $visited memberKey => visited with transitive walk
+     * @param array<string, string|null> $callers memberKey => the member that the walk came from, null for an entry point
+     */
+    private function walkEdge(
+        ?string $callerKey,
+        string $calleeKey,
+        bool $shouldPropagate,
+        array &$visited,
+        array &$callers,
+    ): void
+    {
+        $visitedWithPropagation = $visited[$calleeKey] ?? null; // null = not visited yet
+
+        $revisitAddsNothing = match ($visitedWithPropagation) {
+            null => false, // never visited: always enter
+            false => !$shouldPropagate, // visited weakly: only an upgrade adds something
+            true => true, // visited strongly: nothing left to mark
+        };
+
+        if ($revisitAddsNothing) {
+            return;
+        }
+
+        $callers[$calleeKey] = $callerKey;
+        $this->markReachableAsWhite($calleeKey, $visited, $callers, $shouldPropagate);
     }
 
     /**
@@ -813,20 +1023,11 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     ): array
     {
         $visitedKeys = $visitedKeys === [] ? [$callerKey => null] : $visitedKeys;
-        $callees = $this->usageGraph[$callerKey] ?? [];
 
         $result = [];
 
-        foreach ($callees as $calleeKey => $propagates) {
+        foreach ($this->getDeadCallees($callerKey) as $calleeKey) {
             if (array_key_exists($calleeKey, $visitedKeys)) {
-                continue;
-            }
-
-            if (!isset($this->blackMembers[$calleeKey])) {
-                continue;
-            }
-
-            if (!$propagates) {
                 continue;
             }
 
@@ -837,6 +1038,38 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 $result[] = $transitiveDead;
                 $visitedKeys[$transitiveDead] = null;
             }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Dead members that are dead because the given dead member (or dead class) is dead
+     *
+     * @return list<string>
+     */
+    private function getDeadCallees(string $callerKey): array
+    {
+        $result = [];
+
+        foreach ($this->usageGraph[$callerKey] ?? [] as $calleeKey => $propagates) {
+            if ($propagates && isset($this->blackMembers[$calleeKey])) {
+                $result[] = $calleeKey;
+            }
+        }
+
+        foreach ($this->gatedUsageGraph[$callerKey] ?? [] as $calleeKey => $propagates) {
+            if (
+                $propagates
+                && isset($this->blackMembers[$calleeKey])
+                && !isset($this->blackMembers[$this->getClassKeyOfMemberKey($calleeKey)]) // the callee of a dead class is dead because of that class, not because of the caller
+            ) {
+                $result[] = $calleeKey;
+            }
+        }
+
+        foreach ($this->deadMemberKeysOfDeadClasses[$callerKey] ?? [] as $deadMemberKey) {
+            $result[] = $deadMemberKey;
         }
 
         return $result;
@@ -854,15 +1087,25 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         /** @var array<string, true> $deadMethodsWithCaller */
         $deadMethodsWithCaller = [];
 
-        foreach ($this->usageGraph as $caller => $callees) {
-            if (!array_key_exists($caller, $this->blackMembers)) {
-                continue;
-            }
+        if ($this->detectDeadClasses) {
+            foreach ($this->blackMembers as $deadMemberKey => $blackMember) {
+                $member = $blackMember->getMember();
 
-            foreach ($callees as $callee => $propagates) {
-                if (array_key_exists($callee, $this->blackMembers) && $propagates) {
-                    $deadMethodsWithCaller[$callee] = true;
+                if ($member instanceof ClassRef) {
+                    continue;
                 }
+
+                $classKey = ClassRef::buildKey($member->getClassName());
+
+                if (isset($this->blackMembers[$classKey])) {
+                    $this->deadMemberKeysOfDeadClasses[$classKey][] = $deadMemberKey; // a dead class owns the errors of its members
+                }
+            }
+        }
+
+        foreach ($this->blackMembers as $caller => $blackMember) {
+            foreach ($this->getDeadCallees($caller) as $callee) {
+                $deadMethodsWithCaller[$callee] = true;
             }
         }
 
@@ -888,20 +1131,26 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             }
         }
 
-        // now only cycles remain, lets pick group representatives based on first occurrence
-        foreach ($this->blackMembers as $deadMemberKey => $blackMember) {
-            if (isset($methodsGrouped[$deadMemberKey])) {
-                continue;
-            }
+        // now only cycles remain, lets pick group representatives based on first occurrence, dead classes go first
+        foreach ([true, false] as $classesOnly) {
+            foreach ($this->blackMembers as $deadMemberKey => $blackMember) {
+                if (isset($methodsGrouped[$deadMemberKey])) {
+                    continue;
+                }
 
-            $transitiveDeadMethods = $this->getTransitiveDeadCalls($deadMemberKey);
+                if ($classesOnly && !$blackMember->getMember() instanceof ClassRef) {
+                    continue;
+                }
 
-            $deadGroups[$deadMemberKey][$deadMemberKey] = $blackMember;
-            $methodsGrouped[$deadMemberKey] = true;
+                $transitiveDeadMethods = $this->getTransitiveDeadCalls($deadMemberKey);
 
-            foreach ($transitiveDeadMethods as $transitiveDeadMethodKey) {
-                $deadGroups[$deadMemberKey][$transitiveDeadMethodKey] = $this->blackMembers[$transitiveDeadMethodKey]; // @phpstan-ignore offsetAccess.notFound
-                $methodsGrouped[$transitiveDeadMethodKey] = true;
+                $deadGroups[$deadMemberKey][$deadMemberKey] = $blackMember;
+                $methodsGrouped[$deadMemberKey] = true;
+
+                foreach ($transitiveDeadMethods as $transitiveDeadMethodKey) {
+                    $deadGroups[$deadMemberKey][$transitiveDeadMethodKey] = $this->blackMembers[$transitiveDeadMethodKey]; // @phpstan-ignore offsetAccess.notFound
+                    $methodsGrouped[$transitiveDeadMethodKey] = true;
+                }
             }
         }
 
@@ -959,7 +1208,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     private function buildMainErrorMessages(BlackMember $blackMember): string
     {
-        $memberHumanString = $blackMember->getMember()->toHumanString();
+        $memberHumanString = $blackMember->toHumanString();
 
         if ($blackMember->getMember()->getMemberType() === MemberType::PROPERTY) {
             if ($blackMember->getAccessType() === AccessType::READ) {
@@ -974,7 +1223,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     private function buildTransitiveErrorMessages(BlackMember $blackMember): string
     {
-        $memberHumanString = $blackMember->getMember()->toHumanString();
+        $memberHumanString = $blackMember->toHumanString();
 
         if ($blackMember->getMember()->getMemberType() === MemberType::PROPERTY) {
             if ($blackMember->getAccessType() === AccessType::READ) {
@@ -1125,13 +1374,19 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         return $this->typeDefinitions[$typeName]['traits'] ?? [];
     }
 
-    private function isConsideredWhite(ClassMemberUsage $memberUsage): bool
+    /**
+     * @param list<string> $originKeys
+     */
+    private function isConsideredWhite(
+        UsageOrigin $origin,
+        array $originKeys,
+    ): bool
     {
-        $origin = $memberUsage->getOrigin();
         $originClassName = $origin->getClassName();
 
         return $originClassName === null // out-of-class scope
             || $this->isAnonymousClass($originClassName)
+            || ($origin->getMemberName() === null && $originKeys === []) // class-level code of a class that the rule does not track
             || (array_key_exists((string) $origin->getMemberName(), self::UNSUPPORTED_MAGIC_METHODS));
     }
 

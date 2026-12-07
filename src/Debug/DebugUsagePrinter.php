@@ -352,6 +352,7 @@ final class DebugUsagePrinter
             && !str_contains($memberKey, 'e/')
             && !str_contains($memberKey, 'pr/')
             && !str_contains($memberKey, 'pw/')
+            && !str_contains($memberKey, 't/')
         ) {
             throw new LogicException("Invalid member key format: '$memberKey'");
         }
@@ -579,6 +580,7 @@ final class DebugUsagePrinter
             MemberType::METHOD => 'calls',
             MemberType::CONSTANT => 'fetches',
             MemberType::PROPERTY => $accessType === AccessType::READ ? 'reads' : 'writes',
+            MemberType::CLASS_LIKE => 'references',
         };
     }
 
@@ -588,6 +590,7 @@ final class DebugUsagePrinter
             MemberType::METHOD => 'method',
             MemberType::CONSTANT => 'constant',
             MemberType::PROPERTY => 'property',
+            MemberType::CLASS_LIKE => 'class',
         };
     }
 

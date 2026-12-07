@@ -44,6 +44,8 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use SimpleXMLElement;
@@ -66,6 +68,7 @@ use function sprintf;
 use function str_ends_with;
 use function str_starts_with;
 use function strlen;
+use function strrpos;
 use function substr;
 use function trim;
 use function ucfirst;
@@ -96,6 +99,14 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
      * @var array<string, list<string>>
      */
     private array $dicTaggedClasses = [];
+
+    /**
+     * Names that the container XML mentions outside of services that the container does not create.
+     * It holds the classes of services, and the class names in arguments, tags and parameters.
+     *
+     * @var array<string, true>
+     */
+    private array $dicReferencedClassNames = [];
 
     /**
      * class => [constant => config file]
@@ -160,6 +171,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             $usages = [
                 ...$usages,
                 ...$this->getUniqueEntityUsages($node),
+                ...$this->getClassUsages($node),
                 ...$this->getMethodUsagesFromReflection($node),
                 ...$this->getPropertyUsagesFromReflection($node),
                 ...$this->getConstantUsages($node->getClassReflection()),
@@ -321,6 +333,56 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         // phpcs:disable Squiz.PHP.CommentedOutCode.Found
 
         return $usages;
+    }
+
+    /**
+     * @return list<ClassUsage>
+     */
+    private function getClassUsages(InClassNode $node): array
+    {
+        $classReflection = $node->getClassReflection();
+        $className = $classReflection->getName();
+
+        if (isset($this->dicReferencedClassNames[$className])) {
+            $note = 'Referenced in DIC';
+
+        } elseif ($this->hasServiceAttribute($classReflection->getNativeReflection())) {
+            $note = 'Registered in DIC via attribute';
+
+        } else {
+            return [];
+        }
+
+        return [
+            new ClassUsage(
+                UsageOrigin::createVirtual($this, VirtualUsageData::withNote($note)),
+                new ClassRef($className),
+            ),
+        ];
+    }
+
+    /**
+     * Symfony registers and tags a class that has an autoconfiguration attribute, e.g. #[AsCommand] or #[AutoconfigureTag].
+     *
+     * @param ReflectionClass|ReflectionEnum $class
+     */
+    private function hasServiceAttribute(Reflector $class): bool
+    {
+        foreach ($class->getAttributes() as $attribute) {
+            $attributeName = $attribute->getName();
+
+            if (!str_starts_with($attributeName, 'Symfony\\')) {
+                continue;
+            }
+
+            $shortName = substr($attributeName, (int) strrpos($attributeName, '\\') + 1);
+
+            if (str_starts_with($shortName, 'As') || str_starts_with($shortName, 'Autoconfigure')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1465,6 +1527,10 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
 
         $serviceMap = $this->buildXmlServiceMap($xml->services->service);
 
+        if (isset($xml->parameters)) {
+            $this->fillDicReferencedClassNames($xml->parameters);
+        }
+
         foreach ($xml->services->service as $serviceDefinition) {
             /** @var SimpleXMLElement $serviceAttributes */
             $serviceAttributes = $serviceDefinition->attributes();
@@ -1472,6 +1538,8 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             if ($this->isServiceNotInstantiatedByContainer($serviceDefinition, $serviceAttributes)) {
                 continue;
             }
+
+            $this->fillDicReferencedClassNames($serviceDefinition);
 
             $class = isset($serviceAttributes->class) ? (string) $serviceAttributes->class : null;
             $constructor = isset($serviceAttributes->constructor) ? (string) $serviceAttributes->constructor : '__construct';
@@ -1523,6 +1591,31 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                     $this->dicCalls[$factoryServiceClass][$factoryMethod] = true;
                 }
             }
+        }
+    }
+
+    /**
+     * The XML refers to classes also by plain strings, e.g. DQL functions, Doctrine types or class names in tags.
+     */
+    private function fillDicReferencedClassNames(SimpleXMLElement $element): void
+    {
+        $elementXml = $element->asXML();
+
+        if ($elementXml === false) {
+            return;
+        }
+
+        preg_match_all('~(?<![\\\\\w])[a-zA-Z_]\w*(?:\\\\[a-zA-Z_]\w*)+~', $elementXml, $matches);
+
+        foreach ($matches[0] as $className) {
+            $this->dicReferencedClassNames[$className] = true;
+        }
+
+        /** @var SimpleXMLElement $elementAttributes */
+        $elementAttributes = $element->attributes();
+
+        if (isset($elementAttributes->class)) {
+            $this->dicReferencedClassNames[(string) $elementAttributes->class] = true; // class without a namespace
         }
     }
 
