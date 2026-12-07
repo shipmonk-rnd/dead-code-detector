@@ -112,11 +112,24 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     private array $traitMembers = [];
 
     /**
-     * cacheKey => [memberKeys, number of leading memberKeys that the referenced class itself resolves to (the rest comes from its descendants)]
-     *
-     * @var array<string, array{list<string>, int}>
+     * @var array<string, list<string>>
      */
     private array $memberAlternativesCache = [];
+
+    /**
+     * cacheKey => number of leading alternatives that the referenced class itself resolves to, the rest comes from its descendants.
+     * Present only when some alternative comes from a descendant.
+     *
+     * @var array<string, int>
+     */
+    private array $ownMemberAlternativesCounts = [];
+
+    /**
+     * typeName => key of the class node, filled only when the rule detects dead classes
+     *
+     * @var array<string, string>
+     */
+    private array $classKeys = [];
 
     /**
      * memberKey => DeadMember
@@ -242,11 +255,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $this->fillTraitPropertyUsages($typeName, $this->getTraitUsages($typeName), $this->getTypeProperties($typeName));
             $this->fillClassHierarchy($typeName, $ancestorNames);
 
-            if ($this->detectDeadClasses && $typeDefinition['kind'] !== ClassLikeKind::TRAIT->value) { // PHPStan reports unused traits natively
-                $classRef = new ClassRef($typeName);
+            if ($this->detectDeadClasses) {
+                $classKey = ClassRef::buildKey($typeName);
+                $this->classKeys[$typeName] = $classKey;
 
-                foreach ($classRef->toKeys(AccessType::READ) as $classKey) {
-                    $this->blackMembers[$classKey] = new BlackMember($classRef, AccessType::READ, $file, $typeDefinition['line'], ClassLikeKind::from($typeDefinition['kind']));
+                if ($typeDefinition['kind'] !== ClassLikeKind::TRAIT->value) { // PHPStan reports unused traits natively
+                    $this->blackMembers[$classKey] = new BlackMember(new ClassRef($typeName), AccessType::READ, $file, $typeDefinition['line'], ClassLikeKind::from($typeDefinition['kind']));
                 }
             }
 
@@ -313,6 +327,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         // free memory, this data can be huge and are no longer needed
         $this->traitMembers = [];
         $this->memberAlternativesCache = [];
+        $this->ownMemberAlternativesCounts = [];
+        $this->classKeys = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
         $this->gatedUsageGraph = [];
@@ -413,7 +429,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $origin = $memberUsage->getOrigin();
             $isPropagating = $memberUsage->isPropagating();
 
-            [$alternativeMemberKeys, $ownMemberKeysCount] = $this->resolveAlternativeMemberKeys($memberRef, $accessType);
+            $alternativeMemberKeys = $this->getAlternativeMemberKeys($memberRef, $accessType, $ownMemberKeysCount);
 
             // usages arrive grouped by their origin, so the keys of the previous origin usually apply
             if ($previousOrigin === null || !$this->isSameOriginMember($origin, $previousOrigin)) {
@@ -471,9 +487,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 if (
                     $className !== null
                     && $className !== $origin->getClassName() // code of a class does not keep that class alive
-                    && isset($this->typeDefinitions[$className])
+                    && isset($this->classKeys[$className])
                 ) {
-                    $classKey = ClassRef::buildKey($className);
+                    $classKey = $this->classKeys[$className];
 
                     foreach ($alternativeOriginKeys as $alternativeOriginKey) {
                         if (!isset($this->usageGraph[$alternativeOriginKey][$classKey])) {
@@ -518,13 +534,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $alternativeExcludedMemberKeys = $this->getAlternativeMemberKeys($excludedMemberRef, $accessType);
 
             if (
-                $this->detectDeadClasses
-                && !$isConcretizedMixedUsage
+                !$isConcretizedMixedUsage
                 && !$excludedMemberUsage->getUsage()->getOrigin()->isOnlyIfClassIsUsed()
                 && !$excludedMemberRef instanceof ClassRef
-                && $excludedMemberRef->getClassName() !== null
+                && isset($this->classKeys[(string) $excludedMemberRef->getClassName()])
             ) {
-                $alternativeExcludedMemberKeys[] = ClassRef::buildKey($excludedMemberRef->getClassName()); // such usage of a member is a usage of its class too
+                $alternativeExcludedMemberKeys[] = $this->classKeys[(string) $excludedMemberRef->getClassName()]; // such usage of a member is a usage of its class too
             }
 
             foreach ($alternativeExcludedMemberKeys as $alternativeExcludedMemberKey) {
@@ -682,23 +697,15 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     /**
      * @param ClassMemberRef<?string, ?string> $member
+     * @param int|null $ownKeysCount Number of leading keys that the referenced class itself resolves to, the rest comes from its descendants
      * @return list<string>
+     *
+     * @param-out int $ownKeysCount
      */
     private function getAlternativeMemberKeys(
         ClassMemberRef $member,
         AccessType $accessType,
-    ): array
-    {
-        return $this->resolveAlternativeMemberKeys($member, $accessType)[0];
-    }
-
-    /**
-     * @param ClassMemberRef<?string, ?string> $member
-     * @return array{list<string>, int} The keys, and the number of leading keys that the referenced class itself resolves to
-     */
-    private function resolveAlternativeMemberKeys(
-        ClassMemberRef $member,
-        AccessType $accessType,
+        ?int &$ownKeysCount = null,
     ): array
     {
         if (!$member->hasKnownClass()) {
@@ -706,15 +713,19 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         if ($member instanceof ClassRef) {
-            return isset($this->typeDefinitions[$member->getClassName()])
-                ? [$member->toKeys($accessType), 1]
-                : [[], 0];
+            $classKey = $this->classKeys[$member->getClassName()] ?? null;
+            $ownKeysCount = $classKey === null ? 0 : 1;
+
+            return $classKey === null ? [] : [$classKey];
         }
 
         $cacheKey = $this->buildCacheKey($member, $accessType);
 
         if (isset($this->memberAlternativesCache[$cacheKey])) {
-            return $this->memberAlternativesCache[$cacheKey];
+            $result = $this->memberAlternativesCache[$cacheKey];
+            $ownKeysCount = $this->ownMemberAlternativesCounts[$cacheKey] ?? count($result);
+
+            return $result;
         }
 
         $descendantsToCheck = $member->isPossibleDescendant() ? $this->classHierarchy->getClassDescendants($member->getClassName()) : [];
@@ -743,9 +754,13 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             }
         }
 
-        $result = [array_keys($keys), $ownKeysCount];
+        $result = array_keys($keys);
 
         $this->memberAlternativesCache[$cacheKey] = $result;
+
+        if ($ownKeysCount !== count($result)) {
+            $this->ownMemberAlternativesCounts[$cacheKey] = $ownKeysCount;
+        }
 
         return $result;
     }
@@ -762,8 +777,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         if ($this->isClassWideOrigin($origin)) {
-            return $this->detectDeadClasses && isset($this->typeDefinitions[$className])
-                ? [ClassRef::buildKey($className)]
+            return isset($this->classKeys[$className])
+                ? [$this->classKeys[$className]]
                 : [];
         }
 
@@ -795,7 +810,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             throw new LogicException("Invalid member key: '$memberKey'");
         }
 
-        return $this->classKeysOfMemberKeys[$memberKey] = ClassRef::buildKey(substr($memberKey, $classNameStart + 1, $classNameEnd - $classNameStart - 1));
+        $className = substr($memberKey, $classNameStart + 1, $classNameEnd - $classNameStart - 1);
+
+        return $this->classKeysOfMemberKeys[$memberKey] = $this->classKeys[$className] ?? throw new LogicException("Member key '$memberKey' has no known class");
     }
 
     private function isSameOriginMember(
@@ -1112,9 +1129,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                     continue;
                 }
 
-                $classKey = ClassRef::buildKey($member->getClassName());
+                $classKey = $this->classKeys[$member->getClassName()] ?? null;
 
-                if (isset($this->blackMembers[$classKey])) {
+                if ($classKey !== null && isset($this->blackMembers[$classKey])) {
                     $this->deadMemberKeysOfDeadClasses[$classKey][] = $deadMemberKey; // a dead class owns the errors of its members
                 }
             }
