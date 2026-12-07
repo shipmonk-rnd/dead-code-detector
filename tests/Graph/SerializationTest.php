@@ -2,6 +2,7 @@
 
 namespace ShipMonk\PHPStan\DeadCode\Graph;
 
+use LogicException;
 use PHPStan\TrinaryLogic;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -22,6 +23,16 @@ final class SerializationTest extends TestCase
         self::assertEquals($expected, CollectedUsage::deserialize($serialized, $filePath));
     }
 
+    public function testNestedFormatOfOlderVersionsFails(): void
+    {
+        $nested = '{"e":null,"t":1,"a":1,"p":true,"o":{"c":"Clazz","m":"method","a":1,"t":1,"f":"_","l":7,"p":null,"n":null},"m":{"c":"Clazz","m":"other","d":false,"e":null}}';
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Please clear the PHPStan result cache and re-run the analysis.');
+
+        CollectedUsage::deserialize($nested, '/app/index.php');
+    }
+
     /**
      * @return iterable<string, array{string, CollectedUsage, string}>
      */
@@ -36,7 +47,7 @@ final class SerializationTest extends TestCase
                 ),
                 'excluder',
             ),
-            '{"e":"excluder","t":2,"a":1,"p":true,"o":{"c":"Clazz","m":"method","a":1,"t":1,"f":"_","l":7,"p":null,"n":null},"m":{"c":null,"m":"CONSTANT","d":true,"e":-1}}',
+            '["excluder",2,1,true,"Clazz","method",1,1,"_",7,null,null,null,"CONSTANT",true,-1]',
         ];
 
         yield 'path differs' => [
@@ -48,7 +59,7 @@ final class SerializationTest extends TestCase
                 ),
                 'excluder',
             ),
-            '{"e":"excluder","t":2,"a":1,"p":true,"o":{"c":"Clazz","m":"method","a":1,"t":1,"f":"\/app\/index.php","l":7,"p":null,"n":null},"m":{"c":null,"m":"CONSTANT","d":true,"e":0}}',
+            '["excluder",2,1,true,"Clazz","method",1,1,"\/app\/index.php",7,null,null,null,"CONSTANT",true,0]',
         ];
     }
 

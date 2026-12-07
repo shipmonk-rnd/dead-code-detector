@@ -105,10 +105,13 @@ final class UsageCacheStorage
             throw new LogicException("Could not read DCD cache file: {$filePath}");
         }
 
-        return array_map(
-            static fn (string $line): CollectedUsage => CollectedUsage::deserialize($line, $scopeFile),
-            explode("\n", $content),
-        );
+        $usages = [];
+
+        foreach (explode("\n", $content) as $line) {
+            $usages[] = CollectedUsage::deserialize($line, $scopeFile);
+        }
+
+        return $usages;
     }
 
     /**

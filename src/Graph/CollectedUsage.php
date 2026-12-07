@@ -62,27 +62,24 @@ final class CollectedUsage
         $origin = $this->usage->getOrigin();
         $memberRef = $this->usage->getMemberRef();
 
+        // a flat list: deserialize() reads the values by position, which is much faster than nested arrays with keys
         $data = [
-            'e' => $this->excludedBy,
-            't' => $this->usage->getMemberType()->value,
-            'a' => $this->usage->getAccessType()->value,
-            'p' => $this->usage->isPropagating(),
-            'o' => [
-                    'c' => $origin->getClassName(),
-                    'm' => $origin->getMemberName(),
-                    'a' => $origin->getAccessType()?->value,
-                    't' => $origin->getMemberType()?->value,
-                    'f' => $origin->getFile() === $scopeFile ? '_' : $origin->getFile(),
-                    'l' => $origin->getLine(),
-                    'p' => $origin->getProvider(),
-                    'n' => $origin->getNote(),
-                ],
-            'm' => [
-                'c' => $memberRef->getClassName(),
-                'm' => $memberRef->getMemberName(),
-                'd' => $memberRef->isPossibleDescendant(),
-                'e' => $memberRef instanceof ClassConstantRef ? $this->serializeTrinary($memberRef->isEnumCase()) : null,
-            ],
+            $this->excludedBy,
+            $this->usage->getMemberType()->value,
+            $this->usage->getAccessType()->value,
+            $this->usage->isPropagating(),
+            $origin->getClassName(),
+            $origin->getMemberName(),
+            $origin->getMemberType()?->value,
+            $origin->getAccessType()?->value,
+            $origin->getFile() === $scopeFile ? '_' : $origin->getFile(),
+            $origin->getLine(),
+            $origin->getProvider(),
+            $origin->getNote(),
+            $memberRef->getClassName(),
+            $memberRef->getMemberName(),
+            $memberRef->isPossibleDescendant(),
+            $memberRef instanceof ClassConstantRef ? $this->serializeTrinary($memberRef->isEnumCase()) : null,
         ];
 
         try {
@@ -98,56 +95,73 @@ final class CollectedUsage
     ): self
     {
         try {
-            /** @var array{e: string|null, t: value-of<MemberType>, a: value-of<AccessType>, p: bool, o: array{c: string|null, m: string|null, a: value-of<AccessType>|null, t: value-of<MemberType>|null, f: string|null, l: int|null, p: string|null, n: string|null}, m: array{c: string|null, m: string, d: bool, e: int}} $result */
-            $result = json_decode($data, associative: true, depth: 3, flags: JSON_THROW_ON_ERROR);
+            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null} $result */
+            $result = json_decode($data, associative: true, depth: 2, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
-            throw new LogicException('Deserialization failure: ' . $e->getMessage(), 0, $e);
+            throw new LogicException(
+                'Deserialization failure: ' . $e->getMessage() . '. Please clear the PHPStan result cache and re-run the analysis.',
+                0,
+                $e,
+            );
         }
 
-        try {
-            $memberType = MemberType::from($result['t']);
-            $accessType = AccessType::from($result['a']);
+        [
+            $excludedBy,
+            $memberType,
+            $accessType,
+            $callsHook,
+            $originClassName,
+            $originMemberName,
+            $originMemberType,
+            $originAccessType,
+            $originFile,
+            $originLine,
+            $originProvider,
+            $originNote,
+            $className,
+            $memberName,
+            $possibleDescendant,
+            $isEnumCase,
+        ] = $result;
 
+        try {
             $origin = new UsageOrigin(
-                className: $result['o']['c'],
-                memberName: $result['o']['m'],
-                memberType: $result['o']['t'] !== null ? MemberType::from($result['o']['t']) : null,
-                accessType: $result['o']['a'] !== null ? AccessType::from($result['o']['a']) : null,
-                fileName: $result['o']['f'] === '_' ? $scopeFile : $result['o']['f'],
-                line: $result['o']['l'],
-                provider: $result['o']['p'],
-                note: $result['o']['n'],
+                $originClassName,
+                $originMemberName,
+                $originMemberType !== null ? MemberType::from($originMemberType) : null,
+                $originAccessType !== null ? AccessType::from($originAccessType) : null,
+                $originFile === '_' ? $scopeFile : $originFile,
+                $originLine,
+                $originProvider,
+                $originNote,
             );
+
+            $usage = match (MemberType::from($memberType)) {
+                MemberType::CONSTANT => new ClassConstantUsage(
+                    $origin,
+                    new ClassConstantRef(
+                        $className,
+                        $memberName,
+                        $possibleDescendant,
+                        self::deserializeTrinary($isEnumCase ?? throw new LogicException('Deserialization failure: constant usage without enum case flag')),
+                    ),
+                ),
+                MemberType::METHOD => new ClassMethodUsage(
+                    $origin,
+                    new ClassMethodRef($className, $memberName, $possibleDescendant),
+                ),
+                MemberType::PROPERTY => new ClassPropertyUsage(
+                    $origin,
+                    new ClassPropertyRef($className, $memberName, $possibleDescendant),
+                    AccessType::from($accessType),
+                    $callsHook,
+                ),
+            };
         } catch (TypeError | ValueError $e) {
             throw new LogicException('Deserialization failure: ' . $e->getMessage(), 0, $e);
         }
 
-        $callsHook = $result['p'];
-        $exclusionReason = $result['e'];
-
-        $usage = match ($memberType) {
-            MemberType::CONSTANT => new ClassConstantUsage(
-                $origin,
-                new ClassConstantRef(
-                    $result['m']['c'],
-                    $result['m']['m'],
-                    $result['m']['d'],
-                    self::deserializeTrinary($result['m']['e']),
-                ),
-            ),
-            MemberType::METHOD => new ClassMethodUsage(
-                $origin,
-                new ClassMethodRef($result['m']['c'], $result['m']['m'], $result['m']['d']),
-            ),
-            MemberType::PROPERTY => new ClassPropertyUsage(
-                $origin,
-                new ClassPropertyRef($result['m']['c'], $result['m']['m'], $result['m']['d']),
-                $accessType,
-                $callsHook,
-            ),
-        };
-
-        return new self($usage, $exclusionReason);
+        return new self($usage, $excludedBy);
     }
 
     private function serializeTrinary(TrinaryLogic $isEnumCaseFetch): int

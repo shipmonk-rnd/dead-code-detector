@@ -39,9 +39,9 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
 use function array_key_exists;
-use function array_key_last;
 use function array_keys;
 use function array_map;
 use function array_merge;
@@ -132,11 +132,9 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     private array $mixedClassNameUsages = [];
 
     /**
-     * callerKey => array<calleeKey, usage>
+     * callerKey => array<calleeKey, propagating>
      *
-     * Each edge keeps one usage: the first one, or a propagating one when the edge has any.
-     *
-     * @var array<string, array<string, ClassMemberUsage>>
+     * @var array<string, array<string, bool>>
      */
     private array $usageGraph = [];
 
@@ -174,43 +172,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         if ($node->isOnlyFilesAnalysis()) {
             return [];
         }
-
-        /** @var list<CollectedUsage> $knownCollectedUsages */
-        $knownCollectedUsages = [];
-
-        $usageCollectors = [
-            MethodCallCollector::class,
-            ProvidedUsagesCollector::class,
-            ConstantFetchCollector::class,
-            PropertyAccessCollector::class,
-        ];
-
-        foreach ($usageCollectors as $usageCollector) {
-            foreach ($node->iterate($usageCollector) as $file => $usesPerFile) {
-                foreach ($usesPerFile as $hashes) {
-                    foreach ($hashes as $hash) {
-                        foreach ($this->usageCacheStorage->unpack($hash, $file) as $collectedUsage) {
-                            $memberUsage = $collectedUsage->getUsage();
-                            $className = $memberUsage->getMemberRef()->getClassName();
-
-                            if ($className === null) {
-                                $memberName = $memberUsage->getMemberRef()->getMemberName();
-                                $memberType = $memberUsage->getMemberType()->value;
-                                $normalizedMemberNameOrAny = $memberName === null
-                                    ? DebugUsagePrinter::ANY_MEMBER
-                                    : $this->getNormalizedMemberName($memberType, $memberName);
-                                $this->mixedClassNameUsages[$memberType][$normalizedMemberNameOrAny][] = $collectedUsage;
-                                continue;
-                            }
-
-                            $knownCollectedUsages[] = $collectedUsage;
-                        }
-                    }
-                }
-            }
-        }
-
-        $this->usageCacheStorage->gc();
 
         foreach ($node->iterate(ClassDefinitionCollector::class) as $file => $data) {
             foreach ($data as $typeData) {
@@ -302,6 +263,58 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         $this->debugUsagePrinter->markAnalysedMembers($this->blackMembers);
 
+        $errors = $this->processKnownCollectedUsages($this->getKnownCollectedUsages($node));
+
+        // free memory, this data can be huge and are no longer needed
+        $this->traitMembers = [];
+        $this->memberAlternativesCache = [];
+        $this->blackMembers = [];
+        $this->usageGraph = [];
+
+        return $errors;
+    }
+
+    /**
+     * Yields each usage right after unpack, so that the rule does not hold all usages at the same time.
+     *
+     * @return iterable<CollectedUsage>
+     */
+    private function getKnownCollectedUsages(CollectedDataNode $node): iterable
+    {
+        $usageCollectors = [
+            MethodCallCollector::class,
+            ProvidedUsagesCollector::class,
+            ConstantFetchCollector::class,
+            PropertyAccessCollector::class,
+        ];
+
+        foreach ($usageCollectors as $usageCollector) {
+            foreach ($node->iterate($usageCollector) as $file => $usesPerFile) {
+                foreach ($usesPerFile as $hashes) {
+                    foreach ($hashes as $hash) {
+                        foreach ($this->usageCacheStorage->unpack($hash, $file) as $collectedUsage) {
+                            $memberUsage = $collectedUsage->getUsage();
+                            $className = $memberUsage->getMemberRef()->getClassName();
+
+                            if ($className === null) {
+                                $memberName = $memberUsage->getMemberRef()->getMemberName();
+                                $memberType = $memberUsage->getMemberType()->value;
+                                $normalizedMemberNameOrAny = $memberName === null
+                                    ? DebugUsagePrinter::ANY_MEMBER
+                                    : $this->getNormalizedMemberName($memberType, $memberName);
+                                $this->mixedClassNameUsages[$memberType][$normalizedMemberNameOrAny][] = $collectedUsage;
+                                continue;
+                            }
+
+                            yield $collectedUsage;
+                        }
+                    }
+                }
+            }
+        }
+
+        $this->usageCacheStorage->gc();
+
         foreach ($this->typeDefinitions as $typeName => $typeDef) {
             $memberNamesForMixedExpand = [
                 MemberType::METHOD->value => array_keys($typeDef['methods']),
@@ -317,33 +330,25 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                     $normalizedMemberName = $this->getNormalizedMemberName($memberType, $memberName);
 
                     foreach ($this->mixedClassNameUsages[$memberType][$normalizedMemberName] ?? [] as $mixedUsage) {
-                        $knownCollectedUsages[] = $mixedUsage->concretizeMixedClassNameUsage($typeName);
+                        yield $mixedUsage->concretizeMixedClassNameUsage($typeName);
                     }
                 }
             }
         }
-
-        $errors = $this->processKnownCollectedUsages($knownCollectedUsages);
-
-        // free memory, this data can be huge and are no longer needed
-        $this->traitMembers = [];
-        $this->memberAlternativesCache = [];
-        $this->blackMembers = [];
-        $this->usageGraph = [];
-
-        return $errors;
     }
 
     /**
-     * @param list<CollectedUsage> $knownCollectedUsages
+     * @param iterable<CollectedUsage> $knownCollectedUsages
      * @return list<IdentifierRuleError>
      */
-    private function processKnownCollectedUsages(array $knownCollectedUsages): array
+    private function processKnownCollectedUsages(iterable $knownCollectedUsages): array
     {
-        /** @var array<string, ClassMemberUsage> $whiteMembers memberKey => first usage */
+        /** @var array<string, true> $whiteMembers */
         $whiteMembers = [];
         /** @var list<CollectedUsage> $excludedMemberUsages */
         $excludedMemberUsages = [];
+        $previousOrigin = null;
+        $alternativeOriginKeys = [];
 
         foreach ($knownCollectedUsages as $collectedUsage) {
             if ($collectedUsage->isExcluded()) {
@@ -355,23 +360,31 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $accessType = $memberUsage->getAccessType();
             $origin = $memberUsage->getOrigin();
             $isWhite = $this->isConsideredWhite($memberUsage);
+            $isPropagating = $memberUsage->isPropagating();
 
             $alternativeMemberKeys = $this->getAlternativeMemberKeys($memberUsage->getMemberRef(), $accessType);
-            $alternativeOriginKeys = $origin->hasClassMemberRef()
-                ? $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType())
-                : [];
+
+            // usages arrive grouped by their origin, so the keys of the previous origin usually apply
+            if ($previousOrigin === null || !$this->isSameOriginMember($origin, $previousOrigin)) {
+                $alternativeOriginKeys = $origin->hasClassMemberRef()
+                    ? $this->getAlternativeMemberKeys($origin->toClassMemberRef(), $origin->getAccessType())
+                    : [];
+                $previousOrigin = $origin;
+            }
 
             foreach ($alternativeMemberKeys as $alternativeMemberKey) {
                 foreach ($alternativeOriginKeys as $alternativeOriginKey) {
-                    $edgeUsage = $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] ?? null;
+                    $edgePropagates = $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] ?? null;
 
-                    if ($edgeUsage === null || (!$edgeUsage->isPropagating() && $memberUsage->isPropagating())) {
-                        $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] = $memberUsage;
+                    if ($edgePropagates === null || (!$edgePropagates && $isPropagating)) {
+                        $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] = $isPropagating;
+                        $this->debugUsagePrinter->recordEdgeUsage($alternativeOriginKey, $alternativeMemberKey, $memberUsage);
                     }
                 }
 
                 if ($isWhite) {
-                    $whiteMembers[$alternativeMemberKey] ??= $memberUsage;
+                    $whiteMembers[$alternativeMemberKey] = true;
+                    $this->debugUsagePrinter->recordEntryUsage($alternativeMemberKey, $memberUsage);
                 }
             }
 
@@ -379,10 +392,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         $visited = [];
-        foreach ($whiteMembers as $whiteCalleeKey => $usage) {
-            $this->markReachableAsWhite([$whiteCalleeKey => $usage], $visited, true);
+        $callers = [];
+        foreach (array_keys($whiteMembers) as $whiteCalleeKey) {
+            $callers[$whiteCalleeKey] = null;
+            $this->markReachableAsWhite($whiteCalleeKey, $visited, $callers, true);
         }
-        unset($visited);
+        unset($visited, $callers);
 
         foreach ($this->blackMembers as $blackMemberKey => $blackMember) {
             $neverReportedReason = $this->isNeverReportedAsDead($blackMember);
@@ -599,6 +614,17 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         return $result;
     }
 
+    private function isSameOriginMember(
+        UsageOrigin $origin,
+        UsageOrigin $otherOrigin,
+    ): bool
+    {
+        return $origin->getMemberName() === $otherOrigin->getMemberName()
+            && $origin->getClassName() === $otherOrigin->getClassName()
+            && $origin->getMemberType() === $otherOrigin->getMemberType()
+            && $origin->getAccessType() === $otherOrigin->getAccessType();
+    }
+
     /**
      * @param ClassMemberRef<?string, ?string> $member
      */
@@ -742,20 +768,20 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param non-empty-array<string, ClassMemberUsage> $stack callerKey => usage
      * @param array<string, bool> $visited memberKey => visited with transitive walk
+     * @param array<string, string|null> $callers memberKey => the member that the walk came from, null for an entry point
      */
     private function markReachableAsWhite(
-        array $stack,
+        string $callerKey,
         array &$visited,
+        array &$callers,
         bool $transitiveWalk,
     ): void
     {
-        $callerKey = array_key_last($stack);
         $callees = $this->usageGraph[$callerKey] ?? [];
 
         if (isset($this->blackMembers[$callerKey])) {
-            $this->debugUsagePrinter->markMemberAsWhite($this->blackMembers[$callerKey], $stack);
+            $this->debugUsagePrinter->markMemberAsWhite($this->blackMembers[$callerKey], $callerKey, $callers);
 
             unset($this->blackMembers[$callerKey]);
         }
@@ -766,8 +792,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             return;
         }
 
-        foreach ($callees as $calleeKey => $usage) {
-            $shouldPropagate = $usage->isPropagating();
+        foreach ($callees as $calleeKey => $shouldPropagate) {
             $visitedWithPropagation = $visited[$calleeKey] ?? null; // null = not visited yet
 
             $revisitAddsNothing = match ($visitedWithPropagation) {
@@ -780,7 +805,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            $this->markReachableAsWhite(array_merge($stack, [$calleeKey => $usage]), $visited, $shouldPropagate);
+            $callers[$calleeKey] = $callerKey;
+            $this->markReachableAsWhite($calleeKey, $visited, $callers, $shouldPropagate);
         }
     }
 
@@ -798,7 +824,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         $result = [];
 
-        foreach ($callees as $calleeKey => $usage) {
+        foreach ($callees as $calleeKey => $propagates) {
             if (array_key_exists($calleeKey, $visitedKeys)) {
                 continue;
             }
@@ -807,7 +833,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            if (!$usage->isPropagating()) {
+            if (!$propagates) {
                 continue;
             }
 
@@ -840,8 +866,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 continue;
             }
 
-            foreach ($callees as $callee => $usage) {
-                if (array_key_exists($callee, $this->blackMembers) && $usage->isPropagating()) {
+            foreach ($callees as $callee => $propagates) {
+                if (array_key_exists($callee, $this->blackMembers) && $propagates) {
                     $deadMethodsWithCaller[$callee] = true;
                 }
             }
