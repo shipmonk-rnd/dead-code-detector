@@ -105,6 +105,16 @@ final class ClassReferenceCollector implements Collector
     private array $bufferedReferences = [];
 
     /**
+     * Classes that the code outside of classes of the current file already references.
+     * Such code has no origin member, and each of its nodes flushes the buffer, so one usage for each class is enough.
+     *
+     * @var array<string, true>
+     */
+    private array $outOfClassReferences = [];
+
+    private ?string $outOfClassReferencesFile = null;
+
+    /**
      * lowercase class name => declared name, false when the class is not declared in the analysed paths
      *
      * @var array<string, string|false>
@@ -364,18 +374,32 @@ final class ClassReferenceCollector implements Collector
             return;
         }
 
-        if ($scope->isInClass() && $scope->getClassReflection()->getName() === $analysedClassName) {
-            return; // code of a class does not keep that class alive
+        if ($scope->isInClass()) {
+            if ($scope->getClassReflection()->getName() === $analysedClassName) {
+                return; // code of a class does not keep that class alive
+            }
+
+            $function = $scope->getFunction();
+            $referenceKey = ($function !== null ? $function->getName() : '') . "\0" . $analysedClassName;
+
+            if (isset($this->bufferedReferences[$referenceKey])) {
+                return;
+            }
+
+            $this->bufferedReferences[$referenceKey] = true;
+
+        } else {
+            if ($this->outOfClassReferencesFile !== $scope->getFile()) {
+                $this->outOfClassReferencesFile = $scope->getFile();
+                $this->outOfClassReferences = [];
+            }
+
+            if (isset($this->outOfClassReferences[$analysedClassName])) {
+                return;
+            }
+
+            $this->outOfClassReferences[$analysedClassName] = true;
         }
-
-        $function = $scope->getFunction();
-        $referenceKey = ($function !== null ? $function->getName() : '') . "\0" . $analysedClassName;
-
-        if (isset($this->bufferedReferences[$referenceKey])) {
-            return;
-        }
-
-        $this->bufferedReferences[$referenceKey] = true;
 
         $usage = new ClassUsage(
             UsageOrigin::createRegular($node, $scope),
