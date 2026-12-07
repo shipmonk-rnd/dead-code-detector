@@ -258,6 +258,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'descendant' => [__DIR__ . '/data/classes/descendant.php'];
         yield 'mixed' => [__DIR__ . '/data/classes/mixed.php'];
         yield 'providers' => [__DIR__ . '/data/classes/providers.php'];
+        yield 'provider-doctrine' => [__DIR__ . '/data/classes/doctrine.php'];
         yield 'excluder-tests' => [[__DIR__ . '/data/excluders/tests/src/classes.php', __DIR__ . '/data/excluders/tests/tests/classes.php']];
     }
 
