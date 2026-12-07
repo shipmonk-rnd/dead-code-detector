@@ -61,6 +61,10 @@ class ChildException extends ParentException
     }
 }
 
+class InheritedConstructorException extends NewException
+{
+}
+
 class UnusedConstructorDateTime extends \DateTimeImmutable
 {
     public function __construct() // error: Unused BuiltinProvider\UnusedConstructorDateTime::__construct
@@ -69,111 +73,37 @@ class UnusedConstructorDateTime extends \DateTimeImmutable
     }
 }
 
-class InfoBySetInfoClass extends \SplFileInfo
+class UnusedConstructorIterator extends \ArrayIterator
 {
-    public function __construct(string $filename)
-    {
-        parent::__construct($filename);
-    }
-}
-
-class FileBySetFileClass extends \SplFileObject
-{
-    public function __construct(string $filename)
-    {
-        parent::__construct($filename);
-    }
-}
-
-class InfoByGetFileInfo extends \SplFileInfo
-{
-    public function __construct(string $filename)
-    {
-        parent::__construct($filename);
-    }
-}
-
-class InfoByGetPathInfo extends \SplFileInfo
-{
-    public function __construct(string $filename)
-    {
-        parent::__construct($filename);
-    }
-}
-
-class InfoByClassString extends \SplFileInfo
-{
-    public function __construct(string $filename)
-    {
-        parent::__construct($filename);
-    }
-}
-
-class InfoByDeadCode extends \SplFileInfo
-{
-    public function __construct(string $filename) // error: Unused BuiltinProvider\InfoByDeadCode::__construct
-    {
-        parent::__construct($filename);
-    }
-}
-
-class UnusedConstructorInfo extends \SplFileInfo
-{
-    public function __construct(string $filename) // error: Unused BuiltinProvider\UnusedConstructorInfo::__construct
-    {
-        parent::__construct($filename);
-    }
-}
-
-class NotFileInfo
-{
-    public function __construct() // error: Unused BuiltinProvider\NotFileInfo::__construct
-    {
-    }
-}
-
-class IteratorBySetIteratorClass extends \ArrayIterator
-{
-    public function __construct(array $array = []) // error: Unused BuiltinProvider\IteratorBySetIteratorClass::__construct
+    public function __construct(array $array = []) // error: Unused BuiltinProvider\UnusedConstructorIterator::__construct
     {
         parent::__construct($array);
     }
 }
 
-class InfoClassSetter
+// PHP calls the constructor of a SplFileInfo child when it gets its name, e.g. in SplFileInfo::setInfoClass()
+class MyFileInfo extends \SplFileInfo
 {
-    public function setInfoClass(string $class): void
+    public function __construct(string $filename)
     {
-    }
-
-    public function dead(\SplFileInfo $info): void // error: Unused BuiltinProvider\InfoClassSetter::dead
-    {
-        $info->setInfoClass(InfoByDeadCode::class);
+        parent::__construct($filename);
     }
 }
 
-/**
- * @param class-string<InfoByClassString> $infoClass
- */
-function testAll(
-    \SplFileInfo $info,
-    \DirectoryIterator $directoryIterator,
-    ?\SplFileObject $file,
-    \ArrayObject $arrayObject,
-    InfoClassSetter $infoClassSetter,
-    string $infoClass,
-): void
+class MyFileObject extends \SplFileObject
+{
+    public function __construct(string $filename)
+    {
+        parent::__construct($filename);
+    }
+}
+
+function testAll(\ArrayObject $arrayObject): void
 {
     new NewException('message');
     NewStaticException::create();
     new ChildException();
+    new InheritedConstructorException('message');
 
-    $info->setInfoClass(InfoBySetInfoClass::class);
-    $directoryIterator->setFileClass(FileBySetFileClass::class);
-    $file?->getFileInfo(InfoByGetFileInfo::class);
-    $info->getPathInfo(InfoByGetPathInfo::class);
-    $info->getFileInfo($infoClass);
-
-    $infoClassSetter->setInfoClass(NotFileInfo::class);
-    $arrayObject->setIteratorClass(IteratorBySetIteratorClass::class); // ArrayObject::getIterator() does not call the constructor
+    $arrayObject->setIteratorClass(UnusedConstructorIterator::class); // ArrayObject::getIterator() does not call the constructor
 }

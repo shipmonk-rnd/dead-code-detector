@@ -1068,6 +1068,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'provider-enum' => [__DIR__ . '/data/providers/enum.php'];
         yield 'provider-enum-hooks' => [__DIR__ . '/data/providers/enum-hooks.php'];
         yield 'provider-builtin' => [__DIR__ . '/data/providers/builtin.php'];
+        yield 'provider-builtin-global' => [__DIR__ . '/data/providers/builtin-global.php'];
         yield 'provider-stream-wrapper' => [__DIR__ . '/data/providers/stream-wrapper.php'];
 
         // excluders
