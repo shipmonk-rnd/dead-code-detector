@@ -226,17 +226,18 @@ services:
 
 ```php
 
+use ApiPlatform\Metadata\ApiResource;
 use ReflectionMethod;
 use ShipMonk\PHPStan\DeadCode\Provider\VirtualUsageData;
 use ShipMonk\PHPStan\DeadCode\Provider\ReflectionBasedMemberUsageProvider;
 
-class FuzzyTwigUsageProvider extends ReflectionBasedMemberUsageProvider
+class ApiPlatformUsageProvider extends ReflectionBasedMemberUsageProvider
 {
 
     public function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData
     {
-        if ($method->getDeclaringClass()->implementsInterface(UsedInTwigMarkerInterface::class)) {
-            return VirtualUsageData::withNote('Probably used in twig');
+        if ($method->getDeclaringClass()->getAttributes(ApiResource::class) !== []) {
+            return VirtualUsageData::withNote('Probably called by API Platform serializer');
         }
         return null;
     }
