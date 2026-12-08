@@ -50,6 +50,10 @@ The provider limits the search to your code:
 - It skips a class that is declared outside the paths that PHPStan analyses, for example a vendor class or a PHP built-in class. It does not continue from such a class.
 - It includes inherited members, but it skips a member that is declared outside the analysed paths.
 
+The provider uses the declared type of the data, not the runtime class.
+When the type is an interface or a parent class, the provider marks only the members of that type.
+It does not mark the methods that only an implementation or a child class declares, and it does not mark their overrides. The detector can report them as dead.
+
 The [Twig](twig.md) and [Blade](blade.md) providers use the same rules for view objects.
 
 ### Parameters of `Latte\Engine`
@@ -57,7 +61,7 @@ The [Twig](twig.md) and [Blade](blade.md) providers use the same rules for view 
 The provider reads the second argument of `Latte\Engine::render()`, `renderToString()` and `createTemplate()`.
 
 - **Array:** all classes in the type of the array are view objects.
-- **Object:** Latte gives only the public properties of a parameters object to the template. The provider marks each public non-static property of the object as read, inherited properties included. The classes in the types of these properties are view objects. The provider does not mark the methods of the parameters object.
+- **Object:** Latte gives only the public properties of a parameters object to the template. The provider marks each public non-static property of the object as read, inherited properties included. The classes in the types of these properties are view objects. The provider does not mark the methods of the parameters object, except [`#[TemplateFilter]` and `#[TemplateFunction]`](#templatefilter-and-templatefunction) methods.
 
 The provider uses the object rule only when the type of the argument is certainly an object. In all other cases, it uses the array rule.
 
@@ -133,5 +137,6 @@ It does this in each class. It does not check that your code passes the class to
 - The provider reads the arguments by position. It does not resolve named arguments.
 - The calls in the [Nette templates](#nette-templates) table are not detected on the `Nette\Application\UI\Template` interface. Only the assignments are.
 - Only the assignments `=` and `??=` are detected.
-- A property of a typed template that your code never assigns is still reported as never written, except the six properties that Nette fills.
-- In the [debug output](../README.md#debugging), the note of each usage shows the call and the path to the class, for example `App\ProductPresenter::renderDetail(42) -> Product::getCategory`.
+- For a typed template, only an assignment (`=` or `??=`) counts as a write. A property that gets its value only from `render($file, $params)` or `setParameters()` is still reported as never written. The six properties that Nette fills are the exception.
+- The provider does not read presenter properties with `#[TemplateVariable]`. Their classes are not view objects.
+- In the [debug output](../README.md#debugging), the note of each usage shows the call and the path to the class of the member. For example, the members of `Category` have the note `App\ProductPresenter::renderDetail(42) -> Product::getCategory`.

@@ -67,6 +67,10 @@ Thus, it marks all members that a template can reach:
 - Each public non-static property is marked as read.
 - Inherited members are included.
 
+The provider uses the declared type of the data, not the runtime class.
+When the type is an interface or a parent class, the provider marks only the members of that type.
+It does not mark the methods that only an implementation or a child class declares, and it does not mark their overrides. The detector can report them as dead.
+
 Then the provider continues transitively.
 It collects the classes in the return type of each marked method and in the type of each marked property.
 Types from PHPDoc are included. Each of these classes is a view object too.
@@ -126,8 +130,8 @@ new TwigFunction('lipsum', TextRuntime::class . '::lipsum'); // TextRuntime::lip
 
 - The provider marks all public members of a view object, also those that no template uses. Thus, an unused public member of a view object is not reported.
 - The usages of view object members are entry points. They stay, also when the method with the `render` call is dead.
-- The provider takes the parameters argument by its position. It does not support named arguments in the `render` calls.
+- The provider takes the parameters argument by its position in the `render` call. It does not reorder named arguments.
 - The provider does not detect data that reaches a template in another way, for example `Environment::addGlobal()`.
 - The detector finds first-class callables (`$this->rot13(...)`) and callable arrays with an object (`[$this, 'rot13']`) without this provider.
-- The usage note holds the path from the `render` call to the member, for example `App\Controller\ProductController::detail(12) -> ProductView::getPrice`. The [debug output](../README.md#debugging) shows it.
+- The usage note holds the path from the `render` call to the class of the member. For example, the members of `Money` have the note `App\Controller\ProductController::detail(12) -> ProductView::getPrice`. The [debug output](../README.md#debugging) shows it.
 - The [Symfony provider](symfony.md) uses the same traversal for the public members of Symfony UX `#[AsTwigComponent]` classes.

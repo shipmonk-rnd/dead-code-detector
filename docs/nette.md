@@ -16,14 +16,14 @@ parameters:
             nette:
                 enabled: null # null = autodetect, true / false = force
                 containerNeonPaths: # default is an empty list
-                    - config/services.neon
-                    - config/extensions.neon
+                    - %currentWorkingDirectory%/config/services.neon
+                    - %currentWorkingDirectory%/config/extensions.neon
 ```
 
 `containerNeonPaths` is a list of the NEON files that configure your DI container.
 The provider reads these files to find the classes and static methods that the container uses, see [DI container](#di-container).
 
-- PHPStan resolves a relative path from the directory of the config file that contains it.
+- PHPStan does not expand a relative path in this list. The provider reads it relative to the current working directory. Use an absolute path or `%currentWorkingDirectory%`.
 - The option needs the `nette/neon` package. The analysis fails with an exception when the package is not installed.
 - The analysis fails with an exception when the provider cannot read a file.
 - The provider does not follow the `includes` section of a file. Add each file to the list.
@@ -72,6 +72,7 @@ A magic property `$name` is valid when the class has an accessor method that is 
 - `setName()`, for all annotations except `@property-read`
 
 The provider marks the `getName()`, `isName()` and `setName()` methods of a valid magic property as used.
+The accessor names are case-sensitive.
 
 ```php
 /**
@@ -90,7 +91,8 @@ class Circle
 }
 ```
 
-The annotation must be on the class that declares the method, on one of its parents or on one of its traits.
+The annotation can be on the class that declares the method, on one of its parents or on one of its traits.
+The provider looks for the accessor on the class that has the annotation. Thus, an annotation on a parent class does not count when only a child class declares the accessor.
 
 ### DI container
 
@@ -158,11 +160,11 @@ The provider marks a method from these forms only when the method exists and is 
 
 ## Notes
 
-- The provider marks only methods. It does not mark properties, for example properties with `#[Inject]` or `#[Persistent]`.
+- The provider marks only methods. It does not mark properties, for example properties with `#[Inject]`, `#[Persistent]` or `#[TemplateVariable]`.
 - The provider marks `inject*` methods only in presenters, not in other services.
 - `startup`, `beforeRender`, `afterRender` and `shutdown` override methods of `Presenter`. The [vendor provider](../README.md#vendor) marks them as used.
 - For `SmartObject`, the provider does not check that your code reads or writes the magic property.
 - For `SmartObject`, the provider does not use the annotation variant when it marks the methods. For example, a `setName()` method of a valid `@property-read` property is also marked.
-- The provider does not know services that the NEON files do not name. Examples are presenters that Nette finds automatically and services that an extension registers in PHP code. If their constructors are reported, see [Constructors](../README.md#constructors).
+- The provider does not know services that the NEON files do not name. Examples are presenters that Nette finds automatically, services from the `search` section and services that an extension registers in PHP code. If their constructors are reported, see [Constructors](../README.md#constructors).
 - The provider skips the `parameters` section, because the container evaluates a statement there only when the parameter is used.
-- A callable string without parentheses outside of a service creator or a `setup` item is not detected, for example `callback: App\Foo::create` in the config of an extension.
+- Outside of the `services` section, the provider detects only statements with parentheses. It does not detect a class name without parentheses, for example `foo: App\FooExtension` in the `extensions` section. It also does not detect a callable string without parentheses, for example `callback: App\Foo::create` in the config of an extension.

@@ -23,13 +23,18 @@ A large project passes the same classes to many views.
 Without deduplication, the provider creates the usages of the full object tree again for each call.
 This can use too much memory, see [#349](https://github.com/shipmonk-rnd/dead-code-detector/issues/349).
 
-- `true` (default): the provider marks the members of each class only one time, at the first call that passes the class to a view. Later calls with the same class add no usages.
+- `true` (default): each PHPStan process marks the members of a class only one time, at the first call that reaches the class. Later calls that reach the same class add no usages.
 - `false`: the provider marks the members at each call.
 
-The list of dead members is the same with both values, because one usage is sufficient to keep a member.
-The difference is in the [debug output](../README.md#debugging).
-With `true`, `debug.usagesOf` shows only the first call for a member of a view object. The debug output starts with a warning about it.
-Set the option to `false` when you need to see all calls, and expect a higher memory usage.
+One usage is sufficient to keep a member.
+Thus, a full analysis without a usage excluder gives the same dead members with both values.
+
+With `true`, there are two differences:
+
+- The [debug output](../README.md#debugging) can show fewer calls than exist for a member of a view object. It starts with a warning about it.
+- A [usage excluder](../README.md#excluding-usages-in-tests) can exclude the only usage. For example, the tests excluder excludes the first call when it is in a test. The later calls in your production code add no usages, so the members are reported as dead.
+
+Set the option to `false` when you use a usage excluder or when you need to see all calls. Expect a higher memory usage.
 
 The option has an effect only on Blade. The Twig and Latte providers do not deduplicate.
 
@@ -65,6 +70,10 @@ For each collected class, the provider marks:
 - all public, non-static properties as read.
 
 Inherited members are included.
+
+The provider uses the declared type of the data, not the runtime class.
+When the type is an interface or a parent class, the provider marks only the members of that type.
+It does not mark the methods that only an implementation or a child class declares, and it does not mark their overrides. The detector can report them as dead.
 
 Then the provider follows the return type of each marked method and the type of each marked property.
 It does the same steps for every class that these types reference.
@@ -112,7 +121,7 @@ class OrderController
 ### View composers and view creators
 
 The provider reads the calls of `composer` and `creator` on the `View` facade and on objects of type `Illuminate\Contracts\View\Factory`.
-The second argument must be a string.
+The second argument must be a constant string, for example `Foo::class` or `'Foo@method'`.
 
 - `composer` marks the constructor and the `compose` method of the class as used.
 - `creator` marks the constructor and the `create` method of the class as used.
@@ -131,7 +140,7 @@ Thus, when the method that contains the call is dead, the composer methods are t
 
 - The usages of view data do not depend on other code. A member of a view object stays used when the method that renders the view is dead.
 - The provider marks every public member of a view object, also a member that no template uses. Thus, such a member is not reported as dead.
-- The provider handles only the calls in the table above. It does not detect other ways to pass data to a view, for example `View::share()`, magic `withXxx()` calls such as `->withOrder($order)`, mailables and Blade components.
+- The provider handles only the calls in the table above. It does not detect other ways to pass data to a view, for example `View::share()`, magic `withXxx()` calls such as `->withOrder($order)`, the third argument (`$mergeData`) of `view()`, `make()` and `first()`, mailables and Blade components.
 - In the [debug output](../README.md#debugging), the note of a usage shows the path from the call to the class of the member. For example, the note for the members of `CustomerViewModel` is `App\OrderController::show(42) -> OrderViewModel::getCustomer`. The start of the path is `unknown` when the call is not in a class method.
 - The [Twig](twig.md) and [Latte](latte.md) providers follow view objects in the same way.
 - The [Laravel provider](laravel.md) and the [Eloquent provider](eloquent.md) cover the other parts of the framework.

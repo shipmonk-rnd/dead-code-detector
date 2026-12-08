@@ -74,7 +74,7 @@ Each library has its own page with all detected usages, examples and config opti
 - [PHPStan](docs/phpstan.md)
 - [PHPat](docs/phpat.md)
 
-All those libraries are autoenabled when found within your composer dependencies.
+All those libraries are autoenabled when found within your composer dependencies (the PHPStan provider is always enabled).
 If you want to force enable/disable some of them, you can:
 
 ```neon

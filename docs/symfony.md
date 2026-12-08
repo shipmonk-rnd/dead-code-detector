@@ -21,18 +21,19 @@ parameters:
 ### `containerXmlPaths`
 
 - A list of paths to the dumped container XML files, for example `var/cache/dev/App_KernelDevDebugContainer.xml`.
-- The provider reads all files in the list. The [DI container](#di-container) rules need them.
+- The provider reads all files in the list. The [DI container](#di-container) rules need them. The [tagged services](#tagged-services) rules use them to resolve a tag to classes.
 - When the list is empty, the provider uses the `symfony.containerXmlPath` parameter of [`phpstan/phpstan-symfony`](https://github.com/phpstan/phpstan-symfony), if you set it.
 - When the list is not empty, the provider ignores that parameter.
-- The analysis fails when a file does not exist or does not contain `<services>` with `<service>` elements.
+- The analysis fails when a file does not exist, is not valid XML or does not contain `<services>` with `<service>` elements.
+- PHPStan does not expand a relative path in this list. The provider reads it relative to the current working directory. Use an absolute path or `%currentWorkingDirectory%`.
 
 ### `configDir`
 
 - The directory with your YAML config files. The provider scans it recursively for [`!php/const` and `!php/enum`](#yaml-config) references.
 - The default is the `config` directory next to the Composer `vendor` directory, if it exists.
-- The autodetection works only when exactly one Composer autoloader is registered.
-
-PHPStan resolves a relative path against the directory of the neon file that contains it.
+- The autodetection works only when exactly one Composer autoloader outside a PHAR is registered.
+- PHPStan resolves a relative path against the directory of the neon file that contains it.
+- The analysis fails when you set a path that is not a directory.
 
 ## Detected usages
 
@@ -131,9 +132,11 @@ The DTO class comes from the parameter type and from the `type` argument, for ex
 On the DTO class, the provider marks:
 
 - The constructor as used.
-- Public properties that are not static and not readonly as written. Inherited properties are included.
+- Public properties that are not static and not readonly as written.
 - Public `set*` methods that accept one argument as used.
 - Public `add*` and `remove*` methods that accept one argument as used, only when both methods of the pair exist.
+
+Inherited properties and methods are included.
 
 ```php
 final class CreateUserDto
@@ -150,8 +153,8 @@ final class UserController
 }
 ```
 
-- The provider applies the same rules to nested DTOs. It finds them in the types of constructor parameters, public properties and mutator parameters.
-- PHPDoc types also count, for example `list<ItemDto>` on a property or in the `@return` tag of a getter.
+- The provider applies the same rules to nested DTOs. It finds them in the types of constructor parameters, public properties and mutator parameters. PHPDoc types also count, for example `list<ItemDto>`.
+- For each constructor parameter and each `set*` method, the provider also reads the type of the property with the same name and the return type of its `get*`, `is*`, `has*` or `can*` method.
 - The provider does not mark the properties as read. Your code must read them.
 
 ### Console
@@ -186,7 +189,7 @@ final class ImportCommand
 ### Messenger
 
 - `#[AsMessageHandler]` on a class marks the `__invoke` method as used. With the `method` argument, it marks that method instead.
-- `#[AsMessageHandler]` on a method marks that method as used. With the `method` argument, it marks the named method instead.
+- `#[AsMessageHandler]` on a method marks that method as used.
 
 ### Scheduler
 
@@ -208,7 +211,8 @@ The provider finds the data class of a form in these calls:
 - `createForm()` and `createFormBuilder()` of `AbstractController`
 - `create()`, `createNamed()`, `createBuilder()` and `createNamedBuilder()` of `FormFactoryInterface`
 
-For the controller and factory calls, it uses the `data_class` option. Without the option, it uses the type of the data argument.
+For the controller and factory calls, it uses the `data_class` option. Without the option, it uses the type of the data argument, when that type is exactly one class.
+The provider reads both arguments by their position.
 
 On the data class, the provider marks:
 
@@ -272,7 +276,9 @@ final class Counter
 
 ## Notes
 
-- Without a container XML, the provider knows only the services that have one of the attributes above. See [Constructors](../README.md#constructors) for the other services.
+- Without a container XML, the provider marks a constructor as used only for `Bundle` classes, `#[AsEventListener]`, `#[AsCommand]`, `#[AsController]`, the scheduler attributes on a class and Twig components. Other services need a container XML, for example message handlers, event subscribers and `#[Route]` controllers without `#[AsController]`. See [Constructors](../README.md#constructors).
+- For an attribute on a class, the provider marks the constructor only when the class declares it. It does not mark a constructor that the class inherits. The same applies to the method from the `method` argument of `#[AsCronTask]` and `#[AsPeriodicTask]`, and to the callback of `#[Assert\Callback]` on a class.
+- For the properties of a `#[MapInput]` class, the provider does not mark enum cases. It marks them only for the parameters of the command code.
 - Methods that override a method of Symfony, for example `Command::execute()` or `AbstractType::buildForm()`, are not part of this provider. The [vendor provider](../README.md#vendor) marks them as used.
 - Magic methods like `__invoke` are never reported as dead. See [Limitations](../README.md#limitations).
 - The listener names like `onKernelRequest` are a heuristic. The provider does not check that the class is a registered listener.

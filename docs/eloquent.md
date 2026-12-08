@@ -87,6 +87,8 @@ For each observer class, the provider marks the constructor and these event meth
 
 `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `restoring`, `restored`, `replicating`, `retrieved`, `forceDeleting`, `forceDeleted`, `trashed`
 
+The provider marks only these methods. It does not mark the methods for custom events from the `$observables` property of the model.
+
 ```php
 #[ObservedBy(PostObserver::class)] // PostObserver::__construct and its event methods are used
 class Post extends Model {}
@@ -114,10 +116,10 @@ The usages from `#[ObservedBy]` do not depend on other code.
 
 ## Notes
 
-- A relationship and an attribute accessor need a native return type. The return type must be one class name. The provider does not read PHPDoc types and union types.
+- A relationship and an attribute accessor need a native return type. The return type must be one class name, `?T` included. The provider does not read PHPDoc types and other union types.
 - A relationship method with a custom relation class as its return type is detected only when that class is in the `Illuminate\Database\Eloquent\Relations` namespace.
-- The provider detects a query scope only by the `scope` name prefix.
-- The provider matches `boot` and `booted` by their exact names. It does not mark the hooks of model traits, for example `bootHasUuid` or `initializeHasUuid`.
+- The provider detects a query scope only by the `scope` name prefix. It does not detect the `#[Scope]` attribute.
+- The provider matches `boot` and `booted` by their exact names. It does not mark the hooks of model traits, for example `bootHasUuid`, `initializeHasUuid` or a method with the `#[Boot]` or `#[Initialize]` attribute.
 - The provider reads the argument of `observe()` only when it is a class name string such as `UserObserver::class`, or an array of such strings. It does not detect an observer that the code passes as an object.
 - Other methods that override a method from `vendor` are not listed here, for example `toArray` of a model or `get` and `set` of a `CastsAttributes` class. The [vendor provider](../README.md#vendor) marks them as used.
 - The [Laravel provider](laravel.md) covers the other parts of the framework.

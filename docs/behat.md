@@ -62,3 +62,5 @@ final class CartContext implements Context
 ## Notes
 
 - A method without one of these annotations or attributes is not marked. It must have a usage in your code.
+- The provider matches the annotation names with the exact letter case, for example `@Given`. Behat also accepts `@given`. The provider does not detect it.
+- The provider also checks the methods that a context class inherits. It does not check the visibility, but Behat calls only public methods.

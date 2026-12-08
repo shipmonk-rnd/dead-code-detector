@@ -19,7 +19,7 @@ parameters:
 ## Detected usages
 
 The provider looks only at classes with a name that ends with `Bench`.
-It looks only at public methods.
+It reads only public methods. This includes the public methods that the class inherits.
 
 ### Benchmark methods
 
@@ -54,3 +54,7 @@ final class HashBench
 
 - The attributes and the annotations accept one method name or a list of method names.
 - The `@BeforeMethods` and `@AfterMethods` annotations are detected only on the class, not on a method. Use the attributes for the method level.
+- A class-level attribute or annotation marks only the methods that the same class declares.
+- The provider does not detect `#[Subject]` and `@Subject`. It detects a benchmark method only by the `bench` prefix, also when you set another `runner.subject_pattern`.
+- The provider does not detect `#[BeforeClassMethods]`, `#[AfterClassMethods]` and their annotations.
+- The provider does not detect `#[ParamProviders]` and `@ParamProviders` on the class.

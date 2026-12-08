@@ -19,7 +19,8 @@ parameters:
 ## Detected usages
 
 The provider looks only at classes that extend `PHPUnit\Framework\TestCase`.
-It skips private methods.
+It skips private test methods and private fixture methods.
+A method from a trait is detected in the class that uses the trait.
 
 ### Test methods
 
@@ -49,8 +50,6 @@ Methods with one of these annotations or attributes:
 | `@preCondition` | `#[PreCondition]` |
 | `@postCondition` | `#[PostCondition]` |
 
-A method from a trait is detected in the class that uses the trait.
-
 ### Data providers
 
 The provider reads the data providers of each test method:
@@ -71,10 +70,12 @@ final class UserTest extends TestCase
 }
 ```
 
-PHPUnit resolves a data provider on the concrete test class.
-Thus, the provider also marks an override of the data provider in a child of the test class as used.
+PHPUnit resolves a data provider without a class name on the concrete test class.
+Thus, the provider also marks an override of such a data provider in a child of the test class as used.
 
 ## Notes
 
 - `setUp`, `tearDown`, `setUpBeforeClass` and similar methods override methods of `TestCase`. The [vendor provider](../README.md#vendor) marks them as used.
 - The provider reads data providers only from test methods.
+- Write the `@dataProvider` value without parentheses. The provider does not detect `@dataProvider provideNames()`.
+- The provider finds annotations with a substring search in the doc comment. Thus, `@testdox` and `@testWith` also make a method a test method.

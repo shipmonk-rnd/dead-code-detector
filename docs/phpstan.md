@@ -21,7 +21,7 @@ parameters:
 ### Constructors of services
 
 The provider asks the PHPStan DI container of the current analysis for each analysed class.
-If the container has a service of that class, the provider marks the constructor as used.
+If the container has a service of that class or of a child class, the provider marks the constructor as used.
 
 ```neon
 # extension.neon

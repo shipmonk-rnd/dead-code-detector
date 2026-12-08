@@ -50,5 +50,5 @@ final class LayerTest
 ## Notes
 
 - A class without the `phpat.test` tag is not a test for PHPat. The provider does not mark its `test*` methods.
-- The provider marks only the methods that the tagged class declares. It does not mark test methods from a parent class.
+- The provider marks only the methods that the tagged class declares. PHPat also calls the public test methods that the class inherits. The provider does not mark them, unless the parent class has the tag too.
 - The [PHPStan provider](phpstan.md) marks the constructors of the test classes as used, because the classes are services.

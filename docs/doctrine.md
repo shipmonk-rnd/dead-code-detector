@@ -26,7 +26,7 @@ includes:
 
 parameters:
     doctrine:
-        objectManagerLoader: tests/object-manager.php # must return an EntityManagerInterface
+        objectManagerLoader: tests/object-manager.php # must return an EntityManagerInterface or a ManagerRegistry
 ```
 
 - [Listeners in the Symfony container XML](#listeners-in-the-symfony-container-xml) need the [Symfony provider](symfony.md) and a container XML.
@@ -72,7 +72,7 @@ The provider does not check that the class has `#[HasLifecycleCallbacks]`.
 ### Entity repositories
 
 The provider marks the constructor of each class that extends `Doctrine\ORM\EntityRepository` as used.
-Doctrine creates the repository in its repository factory.
+Doctrine or the Symfony container creates the repository.
 
 ### Listener attributes
 
@@ -112,7 +112,7 @@ The comparison ignores the letter case.
 ### Event subscribers
 
 The provider reads each `return` of `getSubscribedEvents()` in a class that implements `Doctrine\Common\EventSubscriber`.
-Each constant string in the returned array marks the method with that name as used.
+Each constant string value in the returned array marks the method with that name as used.
 
 ```php
 final class AuditSubscriber implements EventSubscriber
@@ -151,7 +151,7 @@ How it works:
 
 The provider does not mark the constructor when:
 
-- phpstan-doctrine is not installed, or `objectManagerLoader` is not set, or the loader does not return an `EntityManagerInterface`.
+- phpstan-doctrine is not installed, or its `extension.neon` is not included, or `objectManagerLoader` is not set, or the loader gives no ORM entity manager.
 - phpstan-doctrine cannot infer the DQL. Examples are a DQL string that is not constant and a `QueryBuilder` that comes from a parameter.
 - The DQL is not valid. phpstan-doctrine reports such DQL.
 
@@ -186,10 +186,11 @@ class Company {}
 
 Both `repositoryMethod` and `repositoryClass` must be named arguments.
 `#[UniqueEntity]` is repeatable. The provider reads each `repositoryMethod`.
+The provider ignores the `entityClass` argument of `#[UniqueEntity]`. It always uses the `repositoryClass` of the class that has the attribute.
 
 ## Notes
 
 - The provider reads the mapping only from attributes. It does not read XML mapping, YAML mapping or docblock annotations.
 - The name heuristic can hide a dead method. A method with the name `postUpdate` is never reported, also in a class that is not a listener.
 - A method that overrides a method from `vendor` is not handled here. Examples are `EventSubscriber::getSubscribedEvents` and the methods of a custom DBAL type. The [vendor provider](../README.md#vendor) marks them as used.
-- `__invoke` is a magic method. The detector never reports magic methods as dead.
+- The detector never reports `__invoke` as dead, see [Limitations](../README.md#limitations).

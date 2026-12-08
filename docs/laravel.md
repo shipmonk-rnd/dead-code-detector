@@ -91,7 +91,7 @@ class EventServiceProvider extends \Illuminate\Foundation\Support\Providers\Even
 
 - The method is public.
 - The method name starts with `handle`, or the method is `__invoke`.
-- The first parameter has a class type. A union of classes also counts.
+- The first parameter has a class type, in the native signature or in PHPDoc. A nullable type and a union that contains a class also count.
 
 The provider also marks `__construct` of a class that has such a method.
 
@@ -150,6 +150,7 @@ Gate::allows('approve', $song);            // App\Policies\SongPolicy::approve i
 ### Real-time facades
 
 A static call on a class in the `Facades\` namespace marks the called method and `__construct` of the underlying class as used.
+The provider also marks their overrides in the child classes of that class.
 
 ```php
 \Facades\App\Services\Billing::charge($order); // App\Services\Billing::charge and ::__construct are used
@@ -166,7 +167,7 @@ The provider marks the listed methods as used when the class declares them. Meth
 | Console command | extends `Illuminate\Console\Command` | `__construct`, `handle` |
 | Job | implements `Illuminate\Contracts\Queue\ShouldQueue` or uses the trait `Illuminate\Foundation\Bus\Dispatchable` | `__construct`, `handle`, `failed`, `middleware`, `retryUntil`, `uniqueId`, `uniqueFor`, `uniqueVia`, `tags`, `backoff`, `displayName`, `messageGroup`, `deduplicationId` |
 | Service provider | extends `Illuminate\Support\ServiceProvider` | `__construct`, `register`, `boot` |
-| Middleware | has a `handle` method with the first parameter of type `Illuminate\Http\Request` | `__construct`, `handle`, `terminate` |
+| Middleware | has a `handle` method whose first parameter has the native type `Illuminate\Http\Request` | `__construct`, `handle`, `terminate` |
 | Notification | extends `Illuminate\Notifications\Notification` | `via`, `toMail`, `toArray`, `toDatabase`, `toBroadcast`, `toVonage`, `toSlack`, `afterSending`, `shouldSend` |
 | Queued notification | extends `Illuminate\Notifications\Notification` and implements `Illuminate\Contracts\Queue\ShouldQueue` | `viaConnections`, `viaQueues`, `withDelay`, `withMessageGroups`, `withDeduplicators`, `messageGroup`, `deduplicationId` |
 | Form request | extends `Illuminate\Foundation\Http\FormRequest` | `authorize`, `rules`, `messages`, `attributes`, `after`, `validator`, `withValidator`, `prepareForValidation`, `passedValidation`, `failedValidation`, `failedAuthorization` |
@@ -197,7 +198,7 @@ The provider marks these properties as read when the test case uses the trait. T
 | `DatabaseTruncation` | `$connectionsToTruncate`, `$tablesToTruncate`, `$exceptTables` |
 | `Traits\CanConfigureMigrationCommands` | `$seed`, `$seeder`, `$dropViews`, `$dropTypes` |
 
-`RefreshDatabase` and `DatabaseTruncation` use `CanConfigureMigrationCommands`, so its properties are also read with them.
+`RefreshDatabase`, `DatabaseMigrations` and `DatabaseTruncation` use `CanConfigureMigrationCommands`, so its properties are also read with them.
 
 ```php
 final class BillingTest extends \Illuminate\Foundation\Testing\TestCase
@@ -219,12 +220,16 @@ A hook or a property of an abstract test case is used only when a concrete child
 ## Notes
 
 - Methods that override or implement a vendor method need no rule here. Examples are `ShouldBroadcast::broadcastOn`, `JsonResource::toArray` and `ValidationRule::validate`. The [vendor provider](../README.md#vendor) marks them as used.
-- The provider reads only arguments that PHPStan resolves to constant strings or constant arrays. It does not detect a class name or a method name from a dynamic value.
-- For static calls, the provider compares the exact class name. It does not detect a call on a subclass of the facade.
+- The provider reads class names and method names only from arguments that PHPStan resolves to constant strings or constant arrays. It does not detect a class name or a method name from a dynamic value.
+- For static calls, the provider compares the exact class name. It does not detect a call on a subclass of the facade, or a call through a global alias such as `\Route::get()`.
+- The provider does not detect a route that you register on a chained call, for example `Route::middleware('auth')->get(...)`. Such a call runs on `Illuminate\Routing\RouteRegistrar`, which does not implement `Registrar`. A route inside a `Route::group()` closure is detected.
+- The class name in a `'Controller@method'` action must be fully qualified. The provider does not add the namespace of a route group.
 - The `Event`, `Schedule` and `Gate` rules apply only to static calls. The provider does not detect a call on an instance, for example `$schedule->job(...)`.
 - `Event::listen()` is detected only with a class name as the listener. The `[Listener::class, 'method']` and `'Listener@method'` forms are detected only in the `$listen` property.
+- `Gate::define()` with a `'Class@method'` string marks nothing.
 - `resource` and `apiResource` always mark all listed actions. The provider does not read the `only` and `except` options.
 - The auto-discovered listener rule is a heuristic. It applies to every analysed class, not only to classes in a listener directory.
 - The middleware rule looks only at the signature of `handle`. The provider does not check that the middleware is registered.
-- The provider resolves a policy only from the naming convention. It does not use the `Gate::policy()` mapping for ability checks. An ability check without a model argument marks nothing.
-- A usage from a call (route, event, schedule, gate, real-time facade) starts at the place of the call. If the call is in a dead method, the marked members are transitively dead too.
+- For ability checks, the provider resolves a policy only from the naming convention. It does not use the `Gate::policy()` mapping, the `$policies` property of `AuthServiceProvider` or the `#[UsePolicy]` attribute.
+- An ability check without a model argument marks nothing. The provider also does not read an array of abilities, an enum ability, or a model inside an argument array such as `[$post, $extra]`.
+- A usage from a call (route, event, schedule, gate, ability check, real-time facade) starts at the place of the call. If the call is in a dead method, the marked members are transitively dead too.
