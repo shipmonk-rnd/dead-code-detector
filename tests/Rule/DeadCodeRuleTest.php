@@ -38,6 +38,7 @@ use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\PropertyAccessCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ProvidedUsagesCollector;
 use ShipMonk\PHPStan\DeadCode\Compatibility\BackwardCompatibilityChecker;
+use ShipMonk\PHPStan\DeadCode\Compatibility\LegacyUsageCacheCleaner;
 use ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector;
 use ShipMonk\PHPStan\DeadCode\Debug\DebugUsagePrinter;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
@@ -84,13 +85,16 @@ use function array_map;
 use function array_merge;
 use function count;
 use function file_get_contents;
+use function file_put_contents;
 use function implode;
 use function in_array;
 use function is_array;
 use function iterator_to_array;
+use function mkdir;
 use function ob_end_clean;
 use function ob_start;
 use function preg_replace;
+use function rmdir;
 use function str_contains;
 use function str_replace;
 use function str_starts_with;
@@ -131,6 +135,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     private ?string $editorUrl = null;
 
+    private string $tmpDir = __DIR__ . '/../../cache/legacy-usage-cache-test';
+
     protected function getRule(): DeadCodeRule
     {
         $container = $this->createMock(Container::class);
@@ -154,6 +160,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 $this->detectNeverWrittenProperties,
                 !$this->emitErrorsInGroups,
                 new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null, offloadCollectorDataParameterValue: null),
+                new LegacyUsageCacheCleaner($this->tmpDir),
             );
         }
 
@@ -291,6 +298,21 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         $this->analyzeFiles([__DIR__ . '/data/methods/mixed/tracked.php']);
         $this->analyzeFiles([__DIR__ . '/data/constants/mixed/tracked.php']);
         $this->analyzeFiles([__DIR__ . '/data/properties/mixed/tracked.php']);
+    }
+
+    public function testLegacyUsageCacheIsDeleted(): void
+    {
+        self::assertTrue(mkdir($this->tmpDir . '/dcd/0a', recursive: true));
+        self::assertNotFalse(file_put_contents($this->tmpDir . '/dcd/0a/1b2c.dat', 'usage'));
+
+        try {
+            $this->analyzeFiles([__DIR__ . '/data/methods/mixed/tracked.php']);
+
+            self::assertDirectoryDoesNotExist($this->tmpDir . '/dcd');
+        } finally {
+            (new LegacyUsageCacheCleaner($this->tmpDir))->clean();
+            rmdir($this->tmpDir);
+        }
     }
 
     public function testMixedCallsNotTracked(): void

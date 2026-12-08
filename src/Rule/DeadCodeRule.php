@@ -18,6 +18,7 @@ use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\PropertyAccessCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ProvidedUsagesCollector;
 use ShipMonk\PHPStan\DeadCode\Compatibility\BackwardCompatibilityChecker;
+use ShipMonk\PHPStan\DeadCode\Compatibility\LegacyUsageCacheCleaner;
 use ShipMonk\PHPStan\DeadCode\Debug\DebugUsagePrinter;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Enum\ClassLikeKind;
@@ -138,6 +139,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         private readonly bool $detectNeverWrittenProperties,
         private readonly bool $reportTransitivelyDeadMethodAsSeparateError,
         BackwardCompatibilityChecker $checker,
+        private readonly LegacyUsageCacheCleaner $legacyUsageCacheCleaner,
     )
     {
         $checker->check();
@@ -160,6 +162,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         if ($node->isOnlyFilesAnalysis()) {
             return [];
         }
+
+        $this->legacyUsageCacheCleaner->clean();
 
         foreach ($node->iterate(ClassDefinitionCollector::class) as $file => $data) {
             foreach ($data as $typeData) {

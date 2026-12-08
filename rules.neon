@@ -265,6 +265,11 @@ services:
             - phpstan.diagnoseExtension
 
     -
+        class: ShipMonk\PHPStan\DeadCode\Compatibility\LegacyUsageCacheCleaner
+        arguments:
+            tmpDir: %tmpDir%
+
+    -
         class: ShipMonk\PHPStan\DeadCode\Visitor\PropertyWriteVisitor
         tags:
             - phpstan.parser.richParserNodeVisitor
