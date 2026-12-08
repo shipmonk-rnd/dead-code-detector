@@ -8,6 +8,7 @@ use ReflectionClassConstant;
 use ReflectionMethod;
 use ReflectionProperty;
 use Reflector;
+use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function array_keys;
 use function str_starts_with;
@@ -18,6 +19,8 @@ final class VendorUsageProvider extends ReflectionBasedMemberUsageProvider imple
 
     private readonly bool $enabled;
 
+    private readonly bool $markConstructors;
+
     /**
      * @var list<string>
      */
@@ -25,9 +28,11 @@ final class VendorUsageProvider extends ReflectionBasedMemberUsageProvider imple
 
     public function __construct(
         bool $enabled,
+        bool $markConstructors,
     )
     {
         $this->enabled = $enabled;
+        $this->markConstructors = $markConstructors;
         $this->vendorDirs = array_keys(ClassLoader::getRegisteredLoaders());
     }
 
@@ -38,6 +43,11 @@ final class VendorUsageProvider extends ReflectionBasedMemberUsageProvider imple
 
     public function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData
     {
+        // isConstructor() is true also for a method named as its class, which PHP 8 does not call as a constructor
+        if (!$this->markConstructors && CaseInsensitiveName::equals($method->getName(), '__construct')) {
+            return null;
+        }
+
         return $this->shouldMarkMemberAsUsed($method);
     }
 

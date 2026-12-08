@@ -166,6 +166,9 @@ parameters:
 #### Vendor:
 - Any overridden method that originates in `vendor` or in a PHAR (e.g. `phpstan.phar` placed outside of `vendor`) is not reported as dead
   - e.g. implementing `Psr\Log\LoggerInterface::log` is automatically considered used
+  - Constructors are included by default. Set `shipmonkDeadCode.usageProviders.vendor.markConstructors: false` to exclude them
+    - e.g. the constructor of a custom exception that extends a vendor exception then needs a `new`
+    - Keep the default when vendor code creates your subclasses itself (e.g. `new $className` from config or discovery, or `new static`)
 
 #### Builtin:
 - Any overridden method that originates from PHP core or extensions is not reported as dead
