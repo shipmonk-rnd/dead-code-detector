@@ -17,10 +17,12 @@ use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionProperty;
 use PHPStan\Node\InClassNode;
+use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\ExtendedPropertyReflection;
 use PHPStan\Reflection\MethodReflection;
 use PHPStan\TrinaryLogic;
+use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\Doctrine\ObjectMetadataResolver;
 use PHPStan\Type\Doctrine\Query\QueryType;
 use PHPStan\Type\Type;
@@ -38,7 +40,6 @@ use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use Throwable;
 use function in_array;
-use function is_array;
 use function is_string;
 use function ltrim;
 use function method_exists;
@@ -251,12 +252,14 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
             }
         }
 
+        $taggedListenerEvents = $this->getAutoconfigureTagListenerEvents($classReflection);
+
         foreach ($nativeReflection->getMethods() as $method) {
             if ($method->getDeclaringClass()->getName() !== $nativeReflection->getName()) {
                 continue;
             }
 
-            $usageNote = $this->shouldMarkMethodAsUsed($method);
+            $usageNote = $this->shouldMarkMethodAsUsed($method, $taggedListenerEvents);
 
             if ($usageNote !== null) {
                 $usages[] = $this->createMethodUsage($classReflection->getNativeMethod($method->getName()), $usageNote);
@@ -317,7 +320,13 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         return $usages;
     }
 
-    private function shouldMarkMethodAsUsed(ReflectionMethod $method): ?string
+    /**
+     * @param list<string>|null $taggedListenerEvents
+     */
+    private function shouldMarkMethodAsUsed(
+        ReflectionMethod $method,
+        ?array $taggedListenerEvents,
+    ): ?string
     {
         $methodName = $method->getName();
         $class = $method->getDeclaringClass();
@@ -338,7 +347,9 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
             return 'Is part of AsDoctrineListener methods';
         }
 
-        if ($this->isPartOfAutoconfigureTagDoctrineListener($class, $methodName)) {
+        // The doctrine.event_listener tag has no 'method' attribute
+        // Symfony looks for a method named after the event, or falls back to __invoke
+        if ($taggedListenerEvents !== null && CaseInsensitiveName::isOneOf($methodName, [...$taggedListenerEvents, '__invoke'])) {
             return 'Is part of AutoconfigureTag doctrine.event_listener methods';
         }
 
@@ -446,35 +457,51 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         return false;
     }
 
-    private function isPartOfAutoconfigureTagDoctrineListener(
-        ReflectionClass $class,
-        string $methodName,
-    ): bool
+    /**
+     * @return list<string>|null Null when the class has no doctrine.event_listener tag
+     */
+    private function getAutoconfigureTagListenerEvents(ClassReflection $classReflection): ?array
     {
-        foreach ($class->getAttributes('Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag') as $attribute) {
-            $arguments = $attribute->getArguments();
-            $tagName = $arguments[0] ?? $arguments['name'] ?? null;
+        $events = null;
 
-            // Only handle doctrine.event_listener tags
-            if ($tagName !== 'doctrine.event_listener') {
+        foreach ($classReflection->getAttributes() as $attribute) {
+            if ($attribute->getName() !== 'Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag') {
                 continue;
             }
 
-            // AutoconfigureTag(?string $name, array $attributes) nests the tag attributes in its second argument
-            $tagAttributes = $arguments[1] ?? $arguments['attributes'] ?? null;
-            $eventName = is_array($tagAttributes) ? $tagAttributes['event'] ?? null : null;
+            // Type-level access never compiles argument values, so a closure in the tag attributes (Symfony 8.2+ on PHP 8.5+) causes no error
+            $argumentTypes = $attribute->getArgumentTypes();
 
-            // The doctrine.event_listener tag has no 'method' attribute
-            // Symfony looks for a method named after the event, or falls back to __invoke
-            if (
-                (is_string($eventName) && CaseInsensitiveName::equals($eventName, $methodName))
-                || CaseInsensitiveName::equals($methodName, '__invoke')
-            ) {
-                return true;
+            if (!in_array('doctrine.event_listener', $this->getConstantStringValues($argumentTypes['name'] ?? null), true)) {
+                continue;
+            }
+
+            $events ??= [];
+
+            // AutoconfigureTag(?string $name, array|Closure $attributes) nests the tag attributes in its second argument
+            foreach (($argumentTypes['attributes'] ?? null)?->getConstantArrays() ?? [] as $tagAttributes) {
+                $events = [
+                    ...$events,
+                    ...$this->getConstantStringValues($tagAttributes->getOffsetValueType(new ConstantStringType('event'))),
+                ];
             }
         }
 
-        return false;
+        return $events;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getConstantStringValues(?Type $type): array
+    {
+        $values = [];
+
+        foreach ($type?->getConstantStrings() ?? [] as $constantString) {
+            $values[] = $constantString->getValue();
+        }
+
+        return $values;
     }
 
     private function isEntityRepositoryConstructor(
