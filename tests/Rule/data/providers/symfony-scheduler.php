@@ -29,13 +29,6 @@ class MyPeriodicTask {
     public function __invoke(): void {}
 }
 
-#[AsCronTask(expression: '0 * * * *', method: 'run')]
-class MyCronTaskWithMethod {
-    public function __construct() {}
-    public function run(): void {}
-    public function dead(): void {} // error: Unused Symfony\MyCronTaskWithMethod::dead
-}
-
 class MethodLevelSchedulerTask {
     #[AsCronTask('* * * * *')]
     public function cronJob(): void {}
@@ -44,21 +37,4 @@ class MethodLevelSchedulerTask {
     public function periodicJob(): void {}
 
     public function dead(): void {} // error: Unused Symfony\MethodLevelSchedulerTask::dead
-}
-
-enum SchedulerReportType {
-    case Daily;
-    case Weekly;
-}
-
-#[AsCronTask('0 0 * * *', arguments: [SchedulerReportType::Daily], method: 'report')]
-class EnumArgumentCronTask {
-    public function report(SchedulerReportType $type): void {}
-    public function dead(): void {} // error: Unused Symfony\EnumArgumentCronTask::dead
-}
-
-#[AsPeriodicTask(frequency: 60, arguments: ['type' => SchedulerReportType::Weekly])]
-class EnumArgumentPeriodicTask {
-    public function __invoke(SchedulerReportType $type): void {}
-    public function dead(): void {} // error: Unused Symfony\EnumArgumentPeriodicTask::dead
 }

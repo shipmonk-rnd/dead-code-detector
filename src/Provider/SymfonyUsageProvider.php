@@ -345,7 +345,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 continue;
             }
 
-            $note = $this->shouldMarkAsUsed($method);
+            $note = $this->shouldMarkAsUsed($method, $classReflection);
 
             if ($note !== null) {
                 $usages[] = $this->createUsage($classReflection->getNativeMethod($methodName), $note);
@@ -1159,7 +1159,13 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         return $usages;
     }
 
-    private function shouldMarkAsUsed(ReflectionMethod $method): ?string
+    /**
+     * @param ClassReflection $classReflection The class that declares the method
+     */
+    private function shouldMarkAsUsed(
+        ReflectionMethod $method,
+        ClassReflection $classReflection,
+    ): ?string
     {
         if ($this->isBundleConstructor($method)) {
             return 'Bundle constructor (created by Kernel)';
@@ -1197,7 +1203,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             return 'Method has #[AsCommand] attribute';
         }
 
-        if ($this->isSchedulerTaskMethod($method)) {
+        if ($this->isSchedulerTaskMethod($method, $classReflection)) {
             return 'Scheduler task method via scheduler attribute';
         }
 
@@ -1205,7 +1211,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             return 'Route method via #[Route] attribute';
         }
 
-        if ($this->isMethodWithCallbackConstraintAttribute($method)) {
+        if ($this->isMethodWithCallbackConstraintAttribute($method, $classReflection)) {
             return 'Callback constraint method via #[Assert\Callback] attribute';
         }
 
@@ -1738,30 +1744,16 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             || $this->hasAttributeInstanceOf($method, 'Symfony\Component\Routing\Annotation\Route');
     }
 
-    private function isMethodWithCallbackConstraintAttribute(ReflectionMethod $method): bool
+    private function isMethodWithCallbackConstraintAttribute(
+        ReflectionMethod $method,
+        ClassReflection $classReflection,
+    ): bool
     {
-        $declaringClassName = $method->getDeclaringClass()->getName();
+        foreach ($this->getClassAttributes($classReflection, 'Symfony\Component\Validator\Constraints\Callback') as $attribute) {
+            $callbackMethods = $this->getConstantStringValues($attribute->getArgumentTypes()['callback'] ?? null);
 
-        if ($this->reflectionProvider->hasClass($declaringClassName)) {
-            $methodName = $method->getName();
-
-            foreach ($this->reflectionProvider->getClass($declaringClassName)->getAttributes() as $attribute) {
-                if ($attribute->getName() !== 'Symfony\Component\Validator\Constraints\Callback') {
-                    continue;
-                }
-
-                // Type-level access never compiles argument values, so closure callbacks (PHP 8.5+) cause no error
-                $callbackType = $attribute->getArgumentTypes()['callback'] ?? null;
-
-                if ($callbackType === null) {
-                    continue;
-                }
-
-                foreach ($callbackType->getConstantStrings() as $constantString) {
-                    if (CaseInsensitiveName::equals($constantString->getValue(), $methodName)) {
-                        return true;
-                    }
-                }
+            if (CaseInsensitiveName::isOneOf($method->getName(), $callbackMethods)) {
+                return true;
             }
         }
 
@@ -1784,9 +1776,11 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             || $this->hasAttribute($class, 'Symfony\Component\Scheduler\Attribute\AsPeriodicTask');
     }
 
-    private function isSchedulerTaskMethod(ReflectionMethod $method): bool
+    private function isSchedulerTaskMethod(
+        ReflectionMethod $method,
+        ClassReflection $classReflection,
+    ): bool
     {
-        $class = $method->getDeclaringClass();
         $methodName = $method->getName();
 
         foreach (['Symfony\Component\Scheduler\Attribute\AsCronTask', 'Symfony\Component\Scheduler\Attribute\AsPeriodicTask'] as $attributeClass) {
@@ -1795,12 +1789,8 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 return true;
             }
 
-            if (!$this->hasAttribute($class, $attributeClass) || !$this->reflectionProvider->hasClass($class->getName())) {
-                continue;
-            }
-
             // Class-level attribute with method parameter
-            foreach ($this->getClassAttributes($this->reflectionProvider->getClass($class->getName()), $attributeClass) as $attribute) {
+            foreach ($this->getClassAttributes($classReflection, $attributeClass) as $attribute) {
                 $targetMethodType = $attribute->getArgumentTypes()['method'] ?? null;
 
                 if (CaseInsensitiveName::isOneOf($methodName, $this->getConstantStringValues($targetMethodType))) {

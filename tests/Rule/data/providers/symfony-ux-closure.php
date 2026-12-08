@@ -10,7 +10,7 @@ class Counter
 {
 
     #[LiveProp(
-        hydrateWith: 'hydrateOwner',
+        hydrateWith: 'hydrateOwner()',
         dehydrateWith: 'dehydrateOwner',
         serializationContext: ['circular_reference_handler' => static function (object $object): string {
             return $object::class;
@@ -31,6 +31,9 @@ class Counter
     public string $name = '';
 
     private const ON_NAME_UPDATED = 'onNameUpdated';
+
+    #[LiveProp(fieldName: 'plainFieldName')]
+    public string $plain = '';
 
     public function hydrateOwner(mixed $data): ?object
     {
@@ -68,6 +71,11 @@ class Counter
     public function modifyName(LiveProp $prop): LiveProp
     {
         return $prop;
+    }
+
+    public function plainFieldName(): string // error: Unused SymfonyUxClosure\Counter::plainFieldName
+    {
+        return 'plain';
     }
 
     private function unusedMethod(): void // error: Unused SymfonyUxClosure\Counter::unusedMethod

@@ -424,11 +424,13 @@ enum ViolationSeverity {
 }
 
 #[UniqueEntity(fields: ['code'], repositoryMethod: 'findByUniqueCode', payload: ['severity' => ViolationSeverity::Error])]
+#[UniqueEntity(['name'], null, null, null, null, 'findByUniqueName')]
 #[Entity(repositoryClass: WarehouseRepository::class)]
 class Warehouse {}
 
 class WarehouseRepository {
     public function findByUniqueCode(): void {}
+    public function findByUniqueName(): void {}
 }
 
 class SomeController3 {

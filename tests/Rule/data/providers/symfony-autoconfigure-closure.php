@@ -58,3 +58,25 @@ class PositionalHandler
     }
 
 }
+
+#[Autoconfigure(tags: [['app.handler' => self::getTagAttributes(...)]], calls: [['boot']])]
+class CallableHandler
+{
+
+    /**
+     * @return array<string, string>
+     */
+    public static function getTagAttributes(string $class): array
+    {
+        return ['key' => $class];
+    }
+
+    public function boot(): void
+    {
+    }
+
+    public function unusedMethod(): void // error: Unused SymfonyAutoconfigureClosure\CallableHandler::unusedMethod
+    {
+    }
+
+}
