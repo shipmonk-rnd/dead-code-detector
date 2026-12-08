@@ -296,7 +296,7 @@ parameters:
                 enabled: true
             vendor:
                 enabled: true
-                markConstructors: true
+                markConstructors: false
             builtin:
                 enabled: true
             reflection:
