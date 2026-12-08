@@ -52,6 +52,7 @@ services:
             - shipmonk.deadCode.memberUsageProvider
         arguments:
             enabled: %shipmonkDeadCode.usageProviders.vendor.enabled%
+            markConstructors: %shipmonkDeadCode.usageProviders.vendor.markConstructors%
 
     -
         class: ShipMonk\PHPStan\DeadCode\Provider\BuiltinUsageProvider
@@ -295,6 +296,7 @@ parameters:
                 enabled: true
             vendor:
                 enabled: true
+                markConstructors: true
             builtin:
                 enabled: true
             reflection:
@@ -380,6 +382,7 @@ parametersSchema:
             ])
             vendor: structure([
                 enabled: bool()
+                markConstructors: bool()
             ])
             builtin: structure([
                 enabled: bool()

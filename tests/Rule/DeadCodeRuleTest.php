@@ -118,6 +118,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     private bool $providersEnabled = true;
 
+    private bool $vendorMarkConstructors = true;
+
     private bool $detectDeadMethods = true;
 
     private bool $detectDeadConstants = true;
@@ -247,6 +249,15 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         } finally {
             unlink($archivePath);
         }
+    }
+
+    public function testVendorConstructorsNotMarked(): void
+    {
+        $this->vendorMarkConstructors = false;
+        $this->analyzeFiles([
+            __DIR__ . '/data/providers/vendor-constructors.php',
+            __DIR__ . '/data/providers/vendor-constructors-global.php',
+        ]);
     }
 
     /**
@@ -1260,6 +1271,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             ),
             new VendorUsageProvider(
                 $this->providersEnabled,
+                $this->vendorMarkConstructors,
             ),
             new BuiltinUsageProvider(
                 $this->providersEnabled,
