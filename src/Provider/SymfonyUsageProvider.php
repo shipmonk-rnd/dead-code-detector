@@ -21,6 +21,7 @@ use PHPStan\DependencyInjection\Container;
 use PHPStan\DependencyInjection\ParameterNotFoundException;
 use PHPStan\Node\InClassMethodNode;
 use PHPStan\Node\InClassNode;
+use PHPStan\Reflection\AttributeReflection;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\MethodReflection;
@@ -198,18 +199,19 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
      */
     private function getUniqueEntityUsages(InClassNode $node): array
     {
+        $classReflection = $node->getClassReflection();
         $repositoryClass = null;
         $repositoryMethods = [];
 
-        foreach ($node->getClassReflection()->getNativeReflection()->getAttributes() as $attribute) {
-            if ($attribute->getName() === 'Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity') { // repeatable attribute, each can hold own repositoryMethod
-                $arguments = $attribute->getArguments();
+        // repeatable attribute, each can hold own repositoryMethod
+        foreach ($this->getClassAttributes($classReflection, 'Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity') as $attribute) {
+            $repositoryMethods = [
+                ...$repositoryMethods,
+                ...$this->getConstantStringValues($attribute->getArgumentTypes()['repositoryMethod'] ?? null),
+            ];
+        }
 
-                if (isset($arguments['repositoryMethod']) && is_string($arguments['repositoryMethod'])) {
-                    $repositoryMethods[] = $arguments['repositoryMethod'];
-                }
-            }
-
+        foreach ($classReflection->getNativeReflection()->getAttributes() as $attribute) {
             if ($attribute->getName() === 'Doctrine\ORM\Mapping\Entity') {
                 $arguments = $attribute->getArguments();
 
@@ -354,12 +356,9 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
 
         $usages = [...$usages, ...$this->getMessageHandlerUsages($classReflection, $nativeReflection, '__invoke')];
 
-        foreach ($classReflection->getAttributes() as $attribute) {
-            if ($attribute->getName() !== 'Symfony\Component\DependencyInjection\Attribute\Autoconfigure') {
-                continue;
-            }
+        $firstOffset = new ConstantIntegerType(0);
 
-            // Type-level access never compiles argument values, so a closure in the tags (Symfony 8.2+ on PHP 8.5+) causes no error
+        foreach ($this->getClassAttributes($classReflection, 'Symfony\Component\DependencyInjection\Attribute\Autoconfigure') as $attribute) {
             $argumentTypes = $attribute->getArgumentTypes();
 
             foreach ($this->getConstantStringValues($argumentTypes['constructor'] ?? null) as $constructor) {
@@ -367,8 +366,6 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                     $usages[] = $this->createUsage($classReflection->getNativeMethod($constructor), 'Named constructor via #[Autoconfigure] attribute');
                 }
             }
-
-            $firstOffset = new ConstantIntegerType(0);
 
             foreach (($argumentTypes['calls'] ?? null)?->getConstantArrays() ?? [] as $calls) {
                 foreach ($calls->getValueTypes() as $callType) {
@@ -457,7 +454,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 continue;
             }
 
-            // Type-level access never compiles argument values, so a closure in the serializationContext (PHP 8.5+) causes no error
+            // See getClassAttributes(), the serializationContext can hold a closure
             $argumentTypes = $attribute->getArgumentTypes();
 
             foreach ($this->getConstantStringValues($argumentTypes['hydrateWith'] ?? null) as $hydrateWith) {
@@ -511,6 +508,34 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         }
 
         return $usages;
+    }
+
+    /**
+     * Read the arguments of the result with getArgumentTypes().
+     * It never compiles the argument values, so a value that reflection cannot compile causes no error.
+     * Such values are a closure (PHP 8.5+) and an enum case.
+     *
+     * @return list<AttributeReflection>
+     */
+    private function getClassAttributes(
+        ClassReflection $classReflection,
+        string $attributeClass,
+    ): array
+    {
+        // ClassReflection::getAttributes() resolves the argument types of all attributes on each call
+        if ($classReflection->getNativeReflection()->getAttributes($attributeClass) === []) {
+            return [];
+        }
+
+        $attributes = [];
+
+        foreach ($classReflection->getAttributes() as $attribute) {
+            if ($attribute->getName() === $attributeClass) {
+                $attributes[] = $attribute;
+            }
+        }
+
+        return $attributes;
     }
 
     /**
@@ -1770,16 +1795,19 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 return true;
             }
 
-            // Class-level attribute with method parameter
-            foreach ($class->getAttributes($attributeClass) as $attribute) {
-                $arguments = $attribute->getArguments();
-                $targetMethod = $arguments['method'] ?? null;
+            if (!$this->hasAttribute($class, $attributeClass) || !$this->reflectionProvider->hasClass($class->getName())) {
+                continue;
+            }
 
-                if (is_string($targetMethod) && CaseInsensitiveName::equals($targetMethod, $methodName)) {
+            // Class-level attribute with method parameter
+            foreach ($this->getClassAttributes($this->reflectionProvider->getClass($class->getName()), $attributeClass) as $attribute) {
+                $targetMethodType = $attribute->getArgumentTypes()['method'] ?? null;
+
+                if (CaseInsensitiveName::isOneOf($methodName, $this->getConstantStringValues($targetMethodType))) {
                     return true;
                 }
 
-                if ($targetMethod === null && CaseInsensitiveName::equals($methodName, '__invoke')) {
+                if (($targetMethodType === null || $targetMethodType->isNull()->yes()) && CaseInsensitiveName::equals($methodName, '__invoke')) {
                     return true;
                 }
             }

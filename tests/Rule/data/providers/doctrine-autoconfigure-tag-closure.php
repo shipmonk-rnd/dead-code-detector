@@ -53,3 +53,20 @@ class InvokableListener implements HandlerInterface
     }
 
 }
+
+#[AutoconfigureTag(self::TAG, ['event' => self::EVENT])]
+class ConstantListener
+{
+
+    private const TAG = 'doctrine.event_listener';
+    private const EVENT = 'myConstantEvent';
+
+    public function myConstantEvent(): void
+    {
+    }
+
+    public function unusedMethod(): void // error: Unused DoctrineAutoconfigureTagClosure\ConstantListener::unusedMethod
+    {
+    }
+
+}

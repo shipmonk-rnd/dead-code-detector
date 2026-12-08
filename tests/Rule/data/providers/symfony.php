@@ -419,6 +419,18 @@ class OrganizationRepository {
     public function findByUniqueSlug(): void {}
 }
 
+enum ViolationSeverity {
+    case Error;
+}
+
+#[UniqueEntity(fields: ['code'], repositoryMethod: 'findByUniqueCode', payload: ['severity' => ViolationSeverity::Error])]
+#[Entity(repositoryClass: WarehouseRepository::class)]
+class Warehouse {}
+
+class WarehouseRepository {
+    public function findByUniqueCode(): void {}
+}
+
 class SomeController3 {
 
     #[Route('/tagged', name: 'tagged')]

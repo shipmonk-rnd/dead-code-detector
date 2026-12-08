@@ -35,3 +35,26 @@ class Handler
     }
 
 }
+
+enum Mode
+{
+
+    case Strict;
+
+}
+
+#[Autoconfigure(null, [[self::SETTER, [Mode::Strict]]])]
+class PositionalHandler
+{
+
+    private const SETTER = 'setMode';
+
+    public function setMode(Mode $mode): void
+    {
+    }
+
+    public function unusedMethod(): void // error: Unused SymfonyAutoconfigureClosure\PositionalHandler::unusedMethod
+    {
+    }
+
+}

@@ -252,14 +252,14 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
             }
         }
 
-        $taggedListenerEvents = $this->getAutoconfigureTagListenerEvents($classReflection);
+        $taggedListenerMethods = $this->getAutoconfigureTagListenerMethods($classReflection);
 
         foreach ($nativeReflection->getMethods() as $method) {
             if ($method->getDeclaringClass()->getName() !== $nativeReflection->getName()) {
                 continue;
             }
 
-            $usageNote = $this->shouldMarkMethodAsUsed($method, $taggedListenerEvents);
+            $usageNote = $this->shouldMarkMethodAsUsed($method, $taggedListenerMethods);
 
             if ($usageNote !== null) {
                 $usages[] = $this->createMethodUsage($classReflection->getNativeMethod($method->getName()), $usageNote);
@@ -321,11 +321,11 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
     }
 
     /**
-     * @param list<string>|null $taggedListenerEvents
+     * @param list<string> $taggedListenerMethods
      */
     private function shouldMarkMethodAsUsed(
         ReflectionMethod $method,
-        ?array $taggedListenerEvents,
+        array $taggedListenerMethods,
     ): ?string
     {
         $methodName = $method->getName();
@@ -347,9 +347,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
             return 'Is part of AsDoctrineListener methods';
         }
 
-        // The doctrine.event_listener tag has no 'method' attribute
-        // Symfony looks for a method named after the event, or falls back to __invoke
-        if ($taggedListenerEvents !== null && CaseInsensitiveName::isOneOf($methodName, [...$taggedListenerEvents, '__invoke'])) {
+        if (CaseInsensitiveName::isOneOf($methodName, $taggedListenerMethods)) {
             return 'Is part of AutoconfigureTag doctrine.event_listener methods';
         }
 
@@ -458,14 +456,24 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
     }
 
     /**
-     * @return list<string>|null Null when the class has no doctrine.event_listener tag
+     * The doctrine.event_listener tag has no 'method' attribute.
+     * Symfony looks for a method named after the event, or falls back to __invoke.
+     *
+     * @return list<string>
      */
-    private function getAutoconfigureTagListenerEvents(ClassReflection $classReflection): ?array
+    private function getAutoconfigureTagListenerMethods(ClassReflection $classReflection): array
     {
-        $events = null;
+        $attributeClass = 'Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag';
+
+        // ClassReflection::getAttributes() resolves the argument types of all attributes on each call
+        if ($classReflection->getNativeReflection()->getAttributes($attributeClass) === []) {
+            return [];
+        }
+
+        $methods = [];
 
         foreach ($classReflection->getAttributes() as $attribute) {
-            if ($attribute->getName() !== 'Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag') {
+            if ($attribute->getName() !== $attributeClass) {
                 continue;
             }
 
@@ -476,18 +484,18 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
                 continue;
             }
 
-            $events ??= [];
+            $methods[] = '__invoke';
 
             // AutoconfigureTag(?string $name, array|Closure $attributes) nests the tag attributes in its second argument
             foreach (($argumentTypes['attributes'] ?? null)?->getConstantArrays() ?? [] as $tagAttributes) {
-                $events = [
-                    ...$events,
+                $methods = [
+                    ...$methods,
                     ...$this->getConstantStringValues($tagAttributes->getOffsetValueType(new ConstantStringType('event'))),
                 ];
             }
         }
 
-        return $events;
+        return $methods;
     }
 
     /**
