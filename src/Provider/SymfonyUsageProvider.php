@@ -21,11 +21,13 @@ use PHPStan\DependencyInjection\Container;
 use PHPStan\DependencyInjection\ParameterNotFoundException;
 use PHPStan\Node\InClassMethodNode;
 use PHPStan\Node\InClassNode;
+use PHPStan\Reflection\AttributeReflection;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\MethodReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\TrinaryLogic;
+use PHPStan\Type\Constant\ConstantIntegerType;
 use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
@@ -50,13 +52,11 @@ use SimpleXMLElement;
 use SplFileInfo;
 use Symfony\UX\TwigComponent\Attribute\FromMethod;
 use UnexpectedValueException;
-use function array_key_first;
 use function count;
 use function explode;
 use function extension_loaded;
 use function file_get_contents;
 use function in_array;
-use function is_array;
 use function is_dir;
 use function is_string;
 use function lcfirst;
@@ -199,18 +199,19 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
      */
     private function getUniqueEntityUsages(InClassNode $node): array
     {
+        $classReflection = $node->getClassReflection();
         $repositoryClass = null;
         $repositoryMethods = [];
 
-        foreach ($node->getClassReflection()->getNativeReflection()->getAttributes() as $attribute) {
-            if ($attribute->getName() === 'Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity') { // repeatable attribute, each can hold own repositoryMethod
-                $arguments = $attribute->getArguments();
+        // repeatable attribute, each can hold own repositoryMethod
+        foreach ($this->getClassAttributes($classReflection, 'Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity') as $attribute) {
+            $repositoryMethods = [
+                ...$repositoryMethods,
+                ...$this->getConstantStringValues($attribute->getArgumentTypes()['repositoryMethod'] ?? null),
+            ];
+        }
 
-                if (isset($arguments['repositoryMethod']) && is_string($arguments['repositoryMethod'])) {
-                    $repositoryMethods[] = $arguments['repositoryMethod'];
-                }
-            }
-
+        foreach ($classReflection->getNativeReflection()->getAttributes() as $attribute) {
             if ($attribute->getName() === 'Doctrine\ORM\Mapping\Entity') {
                 $arguments = $attribute->getArguments();
 
@@ -344,7 +345,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
                 continue;
             }
 
-            $note = $this->shouldMarkAsUsed($method);
+            $note = $this->shouldMarkAsUsed($method, $classReflection);
 
             if ($note !== null) {
                 $usages[] = $this->createUsage($classReflection->getNativeMethod($methodName), $note);
@@ -355,28 +356,30 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
 
         $usages = [...$usages, ...$this->getMessageHandlerUsages($classReflection, $nativeReflection, '__invoke')];
 
-        foreach ($nativeReflection->getAttributes('Symfony\Component\DependencyInjection\Attribute\Autoconfigure') as $attribute) {
-            $arguments = $attribute->getArguments();
+        $firstOffset = new ConstantIntegerType(0);
 
-            $constructor = $arguments['constructor'] ?? null;
+        foreach ($this->getClassAttributes($classReflection, 'Symfony\Component\DependencyInjection\Attribute\Autoconfigure') as $attribute) {
+            $argumentTypes = $attribute->getArgumentTypes();
 
-            if (is_string($constructor) && $classReflection->hasNativeMethod($constructor)) {
-                $usages[] = $this->createUsage($classReflection->getNativeMethod($constructor), 'Named constructor via #[Autoconfigure] attribute');
+            foreach ($this->getConstantStringValues($argumentTypes['constructor'] ?? null) as $constructor) {
+                if ($classReflection->hasNativeMethod($constructor)) {
+                    $usages[] = $this->createUsage($classReflection->getNativeMethod($constructor), 'Named constructor via #[Autoconfigure] attribute');
+                }
             }
 
-            $calls = $arguments['calls'] ?? null;
+            foreach (($argumentTypes['calls'] ?? null)?->getConstantArrays() ?? [] as $calls) {
+                foreach ($calls->getValueTypes() as $callType) {
+                    foreach ($callType->getConstantArrays() as $call) {
+                        // ['setLogger'] or ['setLogger' => ['@logger']]
+                        $methodNameType = $call->hasOffsetValueType($firstOffset)->yes()
+                            ? $call->getOffsetValueType($firstOffset)
+                            : $call->getKeyTypes()[0] ?? null;
 
-            if (is_array($calls)) {
-                foreach ($calls as $call) {
-                    if (!is_array($call)) {
-                        continue;
-                    }
-
-                    // ['setLogger'] or ['setLogger' => ['@logger']]
-                    $methodName = $call[0] ?? array_key_first($call);
-
-                    if (is_string($methodName) && $classReflection->hasNativeMethod($methodName)) {
-                        $usages[] = $this->createUsage($classReflection->getNativeMethod($methodName), 'Called via #[Autoconfigure(calls)] attribute');
+                        foreach ($this->getConstantStringValues($methodNameType) as $methodName) {
+                            if ($classReflection->hasNativeMethod($methodName)) {
+                                $usages[] = $this->createUsage($classReflection->getNativeMethod($methodName), 'Called via #[Autoconfigure(calls)] attribute');
+                            }
+                        }
                     }
                 }
             }
@@ -389,56 +392,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
 
             foreach ($property->getAttributes() as $propertyAttribute) {
                 if ($propertyAttribute->getName() === 'Symfony\UX\LiveComponent\Attribute\LiveProp') {
-                    $livePropArguments = $propertyAttribute->getArguments();
-
-                    $hydrateWith = $livePropArguments['hydrateWith'] ?? null;
-
-                    if (is_string($hydrateWith)) {
-                        $hydrateMethodName = trim($hydrateWith, '()');
-
-                        if ($classReflection->hasNativeMethod($hydrateMethodName)) {
-                            $usages[] = $this->createUsage($classReflection->getNativeMethod($hydrateMethodName), 'Called via #[LiveProp(hydrateWith)] attribute');
-                        }
-                    }
-
-                    $dehydrateWith = $livePropArguments['dehydrateWith'] ?? null;
-
-                    if (is_string($dehydrateWith)) {
-                        $dehydrateMethodName = trim($dehydrateWith, '()');
-
-                        if ($classReflection->hasNativeMethod($dehydrateMethodName)) {
-                            $usages[] = $this->createUsage($classReflection->getNativeMethod($dehydrateMethodName), 'Called via #[LiveProp(dehydrateWith)] attribute');
-                        }
-                    }
-
-                    $onUpdated = $livePropArguments['onUpdated'] ?? null;
-
-                    if (is_string($onUpdated) && $classReflection->hasNativeMethod($onUpdated)) {
-                        $usages[] = $this->createUsage($classReflection->getNativeMethod($onUpdated), 'Called via #[LiveProp(onUpdated)] attribute');
-                    } elseif (is_array($onUpdated)) {
-                        foreach ($onUpdated as $onUpdatedMethod) {
-                            if (is_string($onUpdatedMethod) && $classReflection->hasNativeMethod($onUpdatedMethod)) {
-                                $usages[] = $this->createUsage($classReflection->getNativeMethod($onUpdatedMethod), 'Called via #[LiveProp(onUpdated)] attribute');
-                            }
-                        }
-                    }
-
-                    $modifier = $livePropArguments['modifier'] ?? null;
-
-                    if (is_string($modifier) && $classReflection->hasNativeMethod($modifier)) {
-                        $usages[] = $this->createUsage($classReflection->getNativeMethod($modifier), 'Called via #[LiveProp(modifier)] attribute');
-                    }
-
-                    $fieldName = $livePropArguments['fieldName'] ?? null;
-
-                    if (is_string($fieldName) && str_ends_with($fieldName, '()')) {
-                        $fieldMethodName = trim($fieldName, '()');
-
-                        if ($classReflection->hasNativeMethod($fieldMethodName)) {
-                            $usages[] = $this->createUsage($classReflection->getNativeMethod($fieldMethodName), 'Called via #[LiveProp(fieldName)] attribute');
-                        }
-                    }
-
+                    $usages = [...$usages, ...$this->getLivePropUsages($classReflection, $property->getName())];
                     continue;
                 }
 
@@ -483,6 +437,119 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         }
 
         return $usages;
+    }
+
+    /**
+     * @return list<ClassMethodUsage>
+     */
+    private function getLivePropUsages(
+        ClassReflection $classReflection,
+        string $propertyName,
+    ): array
+    {
+        $usages = [];
+
+        foreach ($classReflection->getNativeProperty($propertyName)->getAttributes() as $attribute) {
+            if ($attribute->getName() !== 'Symfony\UX\LiveComponent\Attribute\LiveProp') {
+                continue;
+            }
+
+            // See getClassAttributes(), the serializationContext can hold a closure
+            $argumentTypes = $attribute->getArgumentTypes();
+
+            foreach ($this->getConstantStringValues($argumentTypes['hydrateWith'] ?? null) as $hydrateWith) {
+                $hydrateMethodName = trim($hydrateWith, '()');
+
+                if ($classReflection->hasNativeMethod($hydrateMethodName)) {
+                    $usages[] = $this->createUsage($classReflection->getNativeMethod($hydrateMethodName), 'Called via #[LiveProp(hydrateWith)] attribute');
+                }
+            }
+
+            foreach ($this->getConstantStringValues($argumentTypes['dehydrateWith'] ?? null) as $dehydrateWith) {
+                $dehydrateMethodName = trim($dehydrateWith, '()');
+
+                if ($classReflection->hasNativeMethod($dehydrateMethodName)) {
+                    $usages[] = $this->createUsage($classReflection->getNativeMethod($dehydrateMethodName), 'Called via #[LiveProp(dehydrateWith)] attribute');
+                }
+            }
+
+            $onUpdatedType = $argumentTypes['onUpdated'] ?? null;
+            $onUpdatedMethods = $this->getConstantStringValues($onUpdatedType);
+
+            foreach ($onUpdatedType?->getConstantArrays() ?? [] as $onUpdatedArray) {
+                foreach ($onUpdatedArray->getValueTypes() as $onUpdatedValueType) {
+                    $onUpdatedMethods = [...$onUpdatedMethods, ...$this->getConstantStringValues($onUpdatedValueType)];
+                }
+            }
+
+            foreach ($onUpdatedMethods as $onUpdatedMethod) {
+                if ($classReflection->hasNativeMethod($onUpdatedMethod)) {
+                    $usages[] = $this->createUsage($classReflection->getNativeMethod($onUpdatedMethod), 'Called via #[LiveProp(onUpdated)] attribute');
+                }
+            }
+
+            foreach ($this->getConstantStringValues($argumentTypes['modifier'] ?? null) as $modifier) {
+                if ($classReflection->hasNativeMethod($modifier)) {
+                    $usages[] = $this->createUsage($classReflection->getNativeMethod($modifier), 'Called via #[LiveProp(modifier)] attribute');
+                }
+            }
+
+            foreach ($this->getConstantStringValues($argumentTypes['fieldName'] ?? null) as $fieldName) {
+                if (!str_ends_with($fieldName, '()')) {
+                    continue;
+                }
+
+                $fieldMethodName = trim($fieldName, '()');
+
+                if ($classReflection->hasNativeMethod($fieldMethodName)) {
+                    $usages[] = $this->createUsage($classReflection->getNativeMethod($fieldMethodName), 'Called via #[LiveProp(fieldName)] attribute');
+                }
+            }
+        }
+
+        return $usages;
+    }
+
+    /**
+     * Read the arguments of the result with getArgumentTypes().
+     * It never compiles the argument values, so a value that reflection cannot compile causes no error.
+     * Such values are a closure (PHP 8.5+) and an enum case.
+     *
+     * @return list<AttributeReflection>
+     */
+    private function getClassAttributes(
+        ClassReflection $classReflection,
+        string $attributeClass,
+    ): array
+    {
+        // ClassReflection::getAttributes() resolves the argument types of all attributes on each call
+        if ($classReflection->getNativeReflection()->getAttributes($attributeClass) === []) {
+            return [];
+        }
+
+        $attributes = [];
+
+        foreach ($classReflection->getAttributes() as $attribute) {
+            if ($attribute->getName() === $attributeClass) {
+                $attributes[] = $attribute;
+            }
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getConstantStringValues(?Type $type): array
+    {
+        $values = [];
+
+        foreach ($type?->getConstantStrings() ?? [] as $constantString) {
+            $values[] = $constantString->getValue();
+        }
+
+        return $values;
     }
 
     /**
@@ -1092,7 +1159,13 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         return $usages;
     }
 
-    private function shouldMarkAsUsed(ReflectionMethod $method): ?string
+    /**
+     * @param ClassReflection $classReflection The class that declares the method
+     */
+    private function shouldMarkAsUsed(
+        ReflectionMethod $method,
+        ClassReflection $classReflection,
+    ): ?string
     {
         if ($this->isBundleConstructor($method)) {
             return 'Bundle constructor (created by Kernel)';
@@ -1130,7 +1203,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             return 'Method has #[AsCommand] attribute';
         }
 
-        if ($this->isSchedulerTaskMethod($method)) {
+        if ($this->isSchedulerTaskMethod($method, $classReflection)) {
             return 'Scheduler task method via scheduler attribute';
         }
 
@@ -1138,7 +1211,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             return 'Route method via #[Route] attribute';
         }
 
-        if ($this->isMethodWithCallbackConstraintAttribute($method)) {
+        if ($this->isMethodWithCallbackConstraintAttribute($method, $classReflection)) {
             return 'Callback constraint method via #[Assert\Callback] attribute';
         }
 
@@ -1671,30 +1744,16 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             || $this->hasAttributeInstanceOf($method, 'Symfony\Component\Routing\Annotation\Route');
     }
 
-    private function isMethodWithCallbackConstraintAttribute(ReflectionMethod $method): bool
+    private function isMethodWithCallbackConstraintAttribute(
+        ReflectionMethod $method,
+        ClassReflection $classReflection,
+    ): bool
     {
-        $declaringClassName = $method->getDeclaringClass()->getName();
+        foreach ($this->getClassAttributes($classReflection, 'Symfony\Component\Validator\Constraints\Callback') as $attribute) {
+            $callbackMethods = $this->getConstantStringValues($attribute->getArgumentTypes()['callback'] ?? null);
 
-        if ($this->reflectionProvider->hasClass($declaringClassName)) {
-            $methodName = $method->getName();
-
-            foreach ($this->reflectionProvider->getClass($declaringClassName)->getAttributes() as $attribute) {
-                if ($attribute->getName() !== 'Symfony\Component\Validator\Constraints\Callback') {
-                    continue;
-                }
-
-                // Type-level access never compiles argument values, so closure callbacks (PHP 8.5+) cause no error
-                $callbackType = $attribute->getArgumentTypes()['callback'] ?? null;
-
-                if ($callbackType === null) {
-                    continue;
-                }
-
-                foreach ($callbackType->getConstantStrings() as $constantString) {
-                    if (CaseInsensitiveName::equals($constantString->getValue(), $methodName)) {
-                        return true;
-                    }
-                }
+            if (CaseInsensitiveName::isOneOf($method->getName(), $callbackMethods)) {
+                return true;
             }
         }
 
@@ -1717,9 +1776,11 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             || $this->hasAttribute($class, 'Symfony\Component\Scheduler\Attribute\AsPeriodicTask');
     }
 
-    private function isSchedulerTaskMethod(ReflectionMethod $method): bool
+    private function isSchedulerTaskMethod(
+        ReflectionMethod $method,
+        ClassReflection $classReflection,
+    ): bool
     {
-        $class = $method->getDeclaringClass();
         $methodName = $method->getName();
 
         foreach (['Symfony\Component\Scheduler\Attribute\AsCronTask', 'Symfony\Component\Scheduler\Attribute\AsPeriodicTask'] as $attributeClass) {
@@ -1729,15 +1790,14 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
             }
 
             // Class-level attribute with method parameter
-            foreach ($class->getAttributes($attributeClass) as $attribute) {
-                $arguments = $attribute->getArguments();
-                $targetMethod = $arguments['method'] ?? null;
+            foreach ($this->getClassAttributes($classReflection, $attributeClass) as $attribute) {
+                $targetMethodType = $attribute->getArgumentTypes()['method'] ?? null;
 
-                if (is_string($targetMethod) && CaseInsensitiveName::equals($targetMethod, $methodName)) {
+                if (CaseInsensitiveName::isOneOf($methodName, $this->getConstantStringValues($targetMethodType))) {
                     return true;
                 }
 
-                if ($targetMethod === null && CaseInsensitiveName::equals($methodName, '__invoke')) {
+                if (($targetMethodType === null || $targetMethodType->isNull()->yes()) && CaseInsensitiveName::equals($methodName, '__invoke')) {
                     return true;
                 }
             }

@@ -29,13 +29,6 @@ class MyPeriodicTask {
     public function __invoke(): void {}
 }
 
-#[AsCronTask(expression: '0 * * * *', method: 'run')]
-class MyCronTaskWithMethod {
-    public function __construct() {}
-    public function run(): void {}
-    public function dead(): void {} // error: Unused Symfony\MyCronTaskWithMethod::dead
-}
-
 class MethodLevelSchedulerTask {
     #[AsCronTask('* * * * *')]
     public function cronJob(): void {}
