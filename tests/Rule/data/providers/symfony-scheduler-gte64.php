@@ -34,3 +34,16 @@ class EnumArgumentPeriodicTask {
     public function __invoke(SchedulerReportType $type): void {}
     public function dead(): void {} // error: Unused Symfony\EnumArgumentPeriodicTask::dead
 }
+
+// Two declarations of one class name, each method belongs to its own declaration
+if (rand(0, 1) === 1) {
+    #[AsCronTask('* * * * *', method: 'runFirst')]
+    class ConditionalCronTask {
+        public function runFirst(): void {}
+    }
+} else {
+    #[AsCronTask('* * * * *', method: 'runSecond')]
+    class ConditionalCronTask {
+        public function runSecond(): void {}
+    }
+}

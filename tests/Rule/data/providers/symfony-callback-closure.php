@@ -44,3 +44,26 @@ class CreatedAt
 }
 
 new CreatedAt();
+
+// Two declarations of one class name, each callback belongs to its own declaration
+if (rand(0, 1) === 1) {
+    #[Assert\Callback('validateFirst')]
+    class ConditionalDto
+    {
+
+        public function validateFirst(ExecutionContextInterface $context): void
+        {
+        }
+
+    }
+} else {
+    #[Assert\Callback('validateSecond')]
+    class ConditionalDto
+    {
+
+        public function validateSecond(ExecutionContextInterface $context): void
+        {
+        }
+
+    }
+}
