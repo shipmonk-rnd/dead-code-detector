@@ -100,5 +100,9 @@ jobs:
                 name: Update dependencies
                 run: composer update --no-progress --${{ matrix.dependency-version }} --prefer-dist --no-interaction
             -
+                name: Audit runtime dependencies
+                if: matrix.dependency-version == 'prefer-lowest'
+                run: composer audit --no-dev
+            -
                 name: Run tests
                 run: vendor/bin/phpunit --no-coverage
