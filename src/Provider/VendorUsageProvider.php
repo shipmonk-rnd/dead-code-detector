@@ -76,16 +76,36 @@ final class VendorUsageProvider extends ReflectionBasedMemberUsageProvider imple
                 }
             }
 
-            foreach ($reflectionClass->getTraits() as $trait) {
-                if ($this->isForeignMember($trait, $member)) {
-                    return $usage;
-                }
+            if ($this->isForeignMemberInTraits($reflectionClass, $member)) {
+                return $usage;
             }
 
             $reflectionClass = $reflectionClass->getParentClass();
         } while ($reflectionClass !== false);
 
         return null;
+    }
+
+    /**
+     * @param ReflectionMethod|ReflectionClassConstant|ReflectionProperty $member
+     * @param ReflectionClass<object> $reflectionClass
+     */
+    private function isForeignMemberInTraits(
+        ReflectionClass $reflectionClass,
+        Reflector $member,
+    ): bool
+    {
+        foreach ($reflectionClass->getTraits() as $trait) {
+            if ($this->isForeignMember($trait, $member)) {
+                return true;
+            }
+
+            if ($this->isForeignMemberInTraits($trait, $member)) {
+                return true; // e.g. own trait wrapping a vendor one
+            }
+        }
+
+        return false;
     }
 
     /**
