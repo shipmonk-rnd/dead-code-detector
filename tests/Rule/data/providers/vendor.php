@@ -2,6 +2,7 @@
 
 namespace Default;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpParser\Node;
 use PhpParser\NodeVisitor;
 use PHPStan\Analyser\Scope;
@@ -56,4 +57,43 @@ class MyRuleDirect implements RuleFromVendor
 class MyTest extends TestCase {
     protected $backupGlobals;
     protected $dead; // error: Property Default\MyTest::$dead is never read // error: Property Default\MyTest::$dead is never written
+}
+
+trait RefreshOtherConnection // own trait overriding a method of the vendor trait it uses
+{
+    use RefreshDatabase {
+        migrateFreshUsing as migrateFreshUsingDefaults;
+    }
+
+    protected function migrateFreshUsing(): array
+    {
+        return [...$this->migrateFreshUsingDefaults(), '--database' => 'other'];
+    }
+
+    public function unusedInOwnTrait(): void {} // error: Unused Default\RefreshOtherConnection::unusedInOwnTrait
+}
+
+class OwnTraitDatabaseTest
+{
+    use RefreshOtherConnection;
+}
+
+trait SkipMigrations
+{
+    use RefreshDatabase;
+
+    protected function migrateFreshUsing(): array
+    {
+        return [];
+    }
+}
+
+trait WrapsSkipMigrations // vendor trait two levels down
+{
+    use SkipMigrations;
+}
+
+class NestedOwnTraitDatabaseTest
+{
+    use WrapsSkipMigrations;
 }
