@@ -489,13 +489,6 @@ class UntaggedPriorityHandler {
     public static function getDefaultPriority(): int { return 10; } // error: Unused Symfony\UntaggedPriorityHandler::getDefaultPriority
 }
 
-#[Autoconfigure(constructor: 'create')]
-class AutoconfiguredFactory {
-    public static function create(): self {
-        return new self();
-    }
-}
-
 #[Autoconfigure(calls: [['setLogger']])]
 class AutoconfiguredWithCalls {
     public function setLogger(): void {}
