@@ -75,10 +75,8 @@
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": false
         },
-        "policy": {
-            "advisories": {
-                "block": false
-            }
+        "audit": {
+            "block-insecure": false
         },
         "sort-packages": true
     },
