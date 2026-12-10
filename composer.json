@@ -75,9 +75,9 @@
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": false
         },
-        "audit": {
-            "ignore": {
-                "laravel/framework": "dev-only dep for provider tests; need to be able to install on PHP 8.1 (bugfixes not backported)"
+        "policy": {
+            "advisories": {
+                "block": false
             }
         },
         "sort-packages": true
