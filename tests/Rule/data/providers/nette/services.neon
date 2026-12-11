@@ -29,6 +29,56 @@ services:
     viaArrayCallable: [NetteContainerProvider\StaticFactoryWithoutParentheses, createViaArrayCallable]
     viaCreateKeyArrayCallable:
         create: [NetteContainerProvider\StaticFactoryWithoutParentheses, createViaCreateKeyArrayCallable]
+    serviceWithMethods: NetteContainerProvider\ServiceWithMethods
+    viaServiceMethod: @serviceWithMethods::create
+    viaServiceMethodWithArguments:
+        create: @serviceWithMethods::createWithArgument(1)
+    viaServiceMethodArrayCallable: [@serviceWithMethods, createViaArrayCallable]
+    viaInheritedServiceMethod: @serviceWithMethods::createInParent()
+    viaTypedServiceMethod: @NetteContainerProvider\TypedService::createViaType()
+    typedServiceImplementation: NetteContainerProvider\TypedServiceImplementation
+    viaTypedServiceMethodOutsideConfig: @NetteContainerProvider\TypedServiceOutsideConfig::createViaType()
+    withServiceSetup:
+        type: NetteContainerProvider\RegisteredWithServiceSetup
+        setup:
+            - @serviceWithMethods::register
+            - @serviceWithMethods::registerWithArgument(@self)
+    viaUnknownServiceMethod: @unknownService::create()
+    viaTypedServiceMethodWithBackslash: @\NetteContainerProvider\TypedServiceWithBackslash::createViaType()
+    viaStaticServiceMethod: @serviceWithMethods::createStatic()
+    viaMixedCaseServiceMethod: @serviceWithMethods::CREATEMIXEDCASE()
+    viaChainedServiceMethod: @serviceWithMethods::createChained()::notCalledInChain()
+    importedWithMethods:
+        type: NetteContainerProvider\ImportedWithMethods
+        imported: true
+    viaImportedServiceMethod: @importedWithMethods::create()
+    typeWithFactory:
+        create: @serviceWithMethods::createChained()
+        type: NetteContainerProvider\TypeWithFactory
+    viaTypeWithFactoryMethod: @typeWithFactory::create()
+    generatedFactory:
+        implement: NetteContainerProvider\GeneratedFactory
+        create: NetteContainerProvider\GeneratedFactoryProduct
+    viaGeneratedFactoryMethod: @generatedFactory::create()
+    selfSetup:
+        type: NetteContainerProvider\SelfSetup
+        setup:
+            - setFoo(1)
+            - @self::setBar
+            - setBaz: [1]
+    -
+        create: NetteContainerProvider\AnonymousSelfSetup
+        setup:
+            - setFoo
+    definedInOtherFile:
+        type: NetteContainerProvider\DefinedInFirstFile
+    removedInOtherFile: NetteContainerProvider\RemovedInOtherFile
+    viaServiceRemovedInOtherFile: @removedInOtherFile::create()
+
+decorator:
+    NetteContainerProvider\DecoratedService:
+        setup:
+            - setDecorated
     importedWithArgument:
         type: NetteContainerProvider\ImportedWithArgument
         arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]
@@ -40,3 +90,5 @@ parameters:
 someExtension:
     integrations:
         - NetteContainerProvider\ExtensionStatement(null)
+    serviceStatement: @serviceWithMethods::createInExtension()
+    serviceCallable: [@serviceWithMethods, notCalledByExtension]
