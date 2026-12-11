@@ -1,0 +1,7 @@
+ • Removed method Removal\ClassWithFullyDeadGroups::dead
+ • Removed constant Removal\ClassWithFullyDeadGroups::DEAD_A
+ • Removed constant Removal\ClassWithFullyDeadGroups::DEAD_B
+ • Removed property Removal\ClassWithFullyDeadGroups::deadA
+ • Removed property Removal\ClassWithFullyDeadGroups::deadB
+
+Removed 5 dead members in 1 file.

@@ -11,6 +11,7 @@ use PharData;
 use PhpatProvider\RegisteredArchitectureTest;
 use PhpParser\Node;
 use PHPStan\Analyser\Error;
+use PHPStan\Analyser\InternalError;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Command\AnalysisResult;
@@ -262,6 +263,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             iterator_to_array(self::provideFiles(), false),
             iterator_to_array(self::provideGroupingFiles(), false),
             iterator_to_array(self::provideAutoRemoveFiles(), false),
+            iterator_to_array(self::provideAutoRemoveFilesAcrossFiles(), false),
         );
 
         foreach ($fileProviders as $args) {
@@ -769,6 +771,46 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         self::assertSame(file_get_contents($expectedOutputFile), $this->trimFgColors($writtenOutput), "Output does not match expected: $expectedOutputFile");
     }
 
+    public function testAutoRemoveRefusesInternalErrors(): void
+    {
+        $writtenOutput = '';
+        $output = $this->createOutput();
+        $output->expects(self::atLeastOnce())
+            ->method('writeLineFormatted')
+            ->willReturnCallback(static function (string $message) use (&$writtenOutput): void {
+                $writtenOutput .= $message . "\n";
+            });
+
+        $fileSystem = $this->createMock(FileSystem::class);
+        $fileSystem->expects(self::never())->method('read');
+        $fileSystem->expects(self::never())->method('write');
+
+        $formatter = new RemoveDeadCodeFormatter($fileSystem, $this->createOutputEnhancer());
+        $analysisResult = new AnalysisResult([], [], [new InternalError('Boom', 'analysing', [], null, false)], [], [], false, null, false, 0, false, []); // @phpstan-ignore phpstanApi.constructor, phpstanApi.constructor
+
+        self::assertSame(1, $formatter->formatErrors($analysisResult, $output));
+        self::assertSame("<error>Boom</error>\n\nFix listed internal errors first.\n", $writtenOutput);
+    }
+
+    #[DataProvider('provideAutoRemoveFiles')]
+    public function testFix(string $file): void
+    {
+        $this->fix($file, $this->getAutoremoveTransformedFilePath($file));
+    }
+
+    /**
+     * @param array{string, string} $files
+     */
+    #[DataProvider('provideAutoRemoveFilesAcrossFiles')]
+    public function testFixAcrossFiles(array $files): void
+    {
+        [$first, $second] = $files;
+
+        $this->fixOtherFile($second, $first, $this->getAutoremoveTransformedFilePath($first));
+        $this->resetInternalAnalyser();
+        $this->fixOtherFile($first, $second, $this->getAutoremoveTransformedFilePath($second));
+    }
+
     public function testDeprecatedFilterOutUnmatchedInlineIgnoresFormatterPassesErrorsThrough(): void
     {
         $analysisResult = $this->createAnalysisResult([]);
@@ -1231,6 +1273,15 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'global-constant' => [__DIR__ . '/data/removing/global-constant.php'];
         yield 'mixed-namespaces' => [__DIR__ . '/data/removing/mixed-namespaces.php'];
         yield 'property-group' => [__DIR__ . '/data/removing/property-group.php'];
+        yield 'all-items-in-one-error' => [__DIR__ . '/data/removing/all-items-in-one-error.php'];
+    }
+
+    /**
+     * @return Traversable<string, array{0: list<string>}>
+     */
+    public static function provideAutoRemoveFilesAcrossFiles(): Traversable
+    {
+        yield 'transitively dead in other file' => [[__DIR__ . '/data/removing/cross-file-caller.php', __DIR__ . '/data/removing/cross-file-callee.php']];
     }
 
     private function getAutoremoveTransformedFilePath(string $file): string

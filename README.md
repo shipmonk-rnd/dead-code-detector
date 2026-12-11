@@ -392,6 +392,15 @@ class UserFacade
 ```
 
 - Also, removing dead properties currently only removes its definition (leaving all write usages as is).
+- The dead code errors are also fixable by the `--fix` option of PHPStan (experimental in PHPStan):
+
+```bash
+vendor/bin/phpstan analyse --fix
+```
+
+- `--fix` also applies the fixes of all other PHPStan rules.
+- It is slower than the `removeDeadCode` error format when there are many dead members.
+- It does not list the removed members and the kept usages.
 
 
 ## Calls over unknown types
