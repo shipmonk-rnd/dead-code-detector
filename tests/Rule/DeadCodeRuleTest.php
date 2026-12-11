@@ -1315,7 +1315,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             new NetteUsageProvider(
                 self::getContainer()->getByType(ReflectionProvider::class),
                 $this->providersEnabled,
-                [__DIR__ . '/data/providers/nette/services.neon'],
+                [__DIR__ . '/data/providers/nette/services.neon', __DIR__ . '/data/providers/nette/services-override.neon'],
             ),
             new LatteUsageProvider(
                 self::createReflectionProvider(),
