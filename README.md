@@ -133,7 +133,7 @@ parameters:
 - Test cases — `setUp{Trait}`/`tearDown{Trait}` hooks called by `setUpTraits()`, database settings read via `property_exists()` (`connectionsToTransact`, `seeder`, ...)
 
 #### Eloquent:
-- Model methods — constructor, `boot`, `booted`, `casts`, `newFactory`, query scopes, relationships, attribute accessors (modern + legacy)
+- Model methods — constructor, `boot`, `booted`, `casts`, `newFactory`, query scopes, relationships (also those without a declared return type), attribute accessors (modern + legacy)
 - Observers — `Model::observe()` + `#[ObservedBy]` attribute
 - Factories (`definition`, `configure`), seeders (`run`), migrations (`up`, `down`)
 
