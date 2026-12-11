@@ -87,7 +87,39 @@ final class NetteUsageProviderTest extends PHPStanTestCase
     }
 
     /**
-     * @param array{classes: list<string>, staticMethods: list<array{string, string}>} $expected
+     * @param array<string, list<string>|null> $expectedClasses
+     */
+    #[DataProvider('provideNamedServices')]
+    public function testFindNamedServiceClassesInNeon(
+        string $neon,
+        array $expectedClasses,
+    ): void
+    {
+        self::assertSame($expectedClasses, NetteUsageProvider::findNamedServiceClassesInNeon($neon));
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, list<string>|null>}>
+     */
+    public static function provideNamedServices(): iterable
+    {
+        yield 'named entries' => ["services:\n\tfoo: Foo\\Bar\n\tbaz:\n\t\tcreate: \\Foo\\Baz(1)", ['foo' => ['Foo\\Bar'], 'baz' => ['Foo\\Baz']]];
+        yield 'dotted name' => ["services:\n\tfoo.bar: Foo\\Bar", ['foo.bar' => ['Foo\\Bar']]];
+        yield 'name without merging' => ["services:\n\tfoo!: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
+        yield 'type and create' => ["services:\n\tfoo:\n\t\ttype: Foo\\Base\n\t\tcreate: Foo\\Bar", ['foo' => ['Foo\\Base', 'Foo\\Bar']]];
+        yield 'type with factory' => ["services:\n\tfoo:\n\t\tcreate: @other::make()\n\t\ttype: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
+        yield 'class with factory' => ["services:\n\tfoo:\n\t\tfactory: Foo\\Bar::create\n\t\tclass: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
+        yield 'implement wins over create' => ["services:\n\tfoo:\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Bar", ['foo' => ['Foo\\BarFactory']]];
+        yield 'imported service' => ["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\timported: true", ['foo' => ['Foo\\Bar']]];
+        yield 'removed service' => ["services:\n\tfoo: false", ['foo' => null]];
+        yield 'definition without class' => ["services:\n\tfoo:\n\t\tsetup:\n\t\t\t- setFoo", ['foo' => []]];
+        yield 'anonymous entries are skipped' => ["services:\n\t- Foo\\Bar", []];
+        yield 'unresolvable class is skipped' => ["services:\n\tfoo: @other::make()", ['foo' => []]];
+        yield 'no services block' => ['parameters:', []];
+    }
+
+    /**
+     * @param array{classes: list<string>, staticMethods: list<array{string, string}>, serviceMethods: list<array{string, string}>} $expected
      */
     #[DataProvider('provideNeonStatements')]
     public function testFindStatementsInNeon(
@@ -99,28 +131,42 @@ final class NetteUsageProviderTest extends PHPStanTestCase
     }
 
     /**
-     * @return iterable<string, array{string, array{classes: list<string>, staticMethods: list<array{string, string}>}}>
+     * @return iterable<string, array{string, array{classes: list<string>, staticMethods: list<array{string, string}>, serviceMethods: list<array{string, string}>}}>
      */
     public static function provideNeonStatements(): iterable
     {
-        yield 'static factory' => ["services:\n\t- Foo\\Bar::create()", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static factory with leading backslash' => ["services:\n\tname:\n\t\tcreate: \\Foo\\Bar::create(1)", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static factory without parentheses' => ["services:\n\t- Foo\\Bar::create", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static factory in create without parentheses' => ["services:\n\tname:\n\t\tcreate: \\Foo\\Bar::create", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static factory in legacy factory key' => ["services:\n\tname:\n\t\tfactory: Foo\\Bar::create", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static factory as array callable' => ["services:\n\tname: [Foo\\Bar, create]", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static factory in create as array callable' => ["services:\n\tname:\n\t\tcreate: [Foo\\Bar, create]", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']]]];
-        yield 'static setup without parentheses' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- Foo\\Baz::register\n\t\t\t- setFoo\n\t\t\t- [Foo\\Baz, notCallable]", ['classes' => [], 'staticMethods' => [['Foo\\Baz', 'register']]]];
-        yield 'static decorator setup without parentheses' => ["decorator:\n\tFoo\\Bar:\n\t\tsetup:\n\t\t\t- Foo\\Baz::register", ['classes' => [], 'staticMethods' => [['Foo\\Baz', 'register']]]];
-        yield 'imported service creator is skipped' => ["services:\n\tname:\n\t\tcreate: Foo\\Bar::create\n\t\timported: true", ['classes' => [], 'staticMethods' => []]];
-        yield 'callable string outside of services is skipped' => ["someExtension:\n\tcallback: Foo\\Bar::create", ['classes' => [], 'staticMethods' => []]];
-        yield 'service with statement argument' => ["services:\n\t- Foo\\Bar(Foo\\Baz())", ['classes' => ['Foo\\Bar', 'Foo\\Baz'], 'staticMethods' => []]];
-        yield 'setup with statement argument' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- add(Foo\\Baz())", ['classes' => ['add', 'Foo\\Baz'], 'staticMethods' => []]];
-        yield 'extension config' => ["sentry:\n\tclient:\n\t\tintegrations:\n\t\t\t- Foo\\Integration(null)", ['classes' => ['Foo\\Integration'], 'staticMethods' => []]];
-        yield 'service reference is skipped' => ["services:\n\tname:\n\t\tcreate: @other::make()", ['classes' => [], 'staticMethods' => []]];
-        yield 'imported service is skipped' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\targuments: [Foo\\Baz()]\n\t\timported: true", ['classes' => [], 'staticMethods' => []]];
-        yield 'parameters are skipped' => ["parameters:\n\tfoo: Foo\\Bar()", ['classes' => [], 'staticMethods' => []]];
-        yield 'plain strings are skipped' => ["services:\n\t- Foo\\Bar", ['classes' => [], 'staticMethods' => []]];
+        yield 'static factory' => ["services:\n\t- Foo\\Bar::create()", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static factory with leading backslash' => ["services:\n\tname:\n\t\tcreate: \\Foo\\Bar::create(1)", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static factory without parentheses' => ["services:\n\t- Foo\\Bar::create", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static factory in create without parentheses' => ["services:\n\tname:\n\t\tcreate: \\Foo\\Bar::create", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static factory in legacy factory key' => ["services:\n\tname:\n\t\tfactory: Foo\\Bar::create", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static factory as array callable' => ["services:\n\tname: [Foo\\Bar, create]", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static factory in create as array callable' => ["services:\n\tname:\n\t\tcreate: [Foo\\Bar, create]", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'create']], 'serviceMethods' => []]];
+        yield 'static setup without parentheses' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- Foo\\Baz::register\n\t\t\t- setFoo\n\t\t\t- [Foo\\Baz, notCallable]", ['classes' => [], 'staticMethods' => [['Foo\\Baz', 'register']], 'serviceMethods' => [['name', 'setFoo']]]];
+        yield 'static decorator setup without parentheses' => ["decorator:\n\tFoo\\Bar:\n\t\tsetup:\n\t\t\t- Foo\\Baz::register", ['classes' => [], 'staticMethods' => [['Foo\\Baz', 'register']], 'serviceMethods' => []]];
+        yield 'imported service creator is skipped' => ["services:\n\tname:\n\t\tcreate: Foo\\Bar::create\n\t\timported: true", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'callable string outside of services is skipped' => ["someExtension:\n\tcallback: Foo\\Bar::create", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'service with statement argument' => ["services:\n\t- Foo\\Bar(Foo\\Baz())", ['classes' => ['Foo\\Bar', 'Foo\\Baz'], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'setup with statement argument' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- add(Foo\\Baz())", ['classes' => ['Foo\\Baz'], 'staticMethods' => [], 'serviceMethods' => [['name', 'add']]]];
+        yield 'extension config' => ["sentry:\n\tclient:\n\t\tintegrations:\n\t\t\t- Foo\\Integration(null)", ['classes' => ['Foo\\Integration'], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'service factory' => ["services:\n\tname:\n\t\tcreate: @other::make()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['other', 'make']]]];
+        yield 'service factory without parentheses' => ["services:\n\t- @other::make", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['other', 'make']]]];
+        yield 'service factory as array callable' => ["services:\n\tname:\n\t\tcreate: [@other, make]", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['other', 'make']]]];
+        yield 'service factory with dotted name' => ["services:\n\t- @nette.other::make()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['nette.other', 'make']]]];
+        yield 'typed service factory' => ["services:\n\t- @\\Foo\\Bar::make()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'make']]]];
+        yield 'service setup' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- @other::register\n\t\t\t- @other::registerWithArgument(@self)", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['other', 'register'], ['other', 'registerWithArgument']]]];
+        yield 'service statement argument' => ["services:\n\t- Foo\\Bar(@other::make())", ['classes' => ['Foo\\Bar'], 'staticMethods' => [], 'serviceMethods' => [['other', 'make']]]];
+        yield 'service statement in extension config' => ["someExtension:\n\tcallback: @other::make()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['other', 'make']]]];
+        yield 'service name with dash' => ["services:\n\t- @my-service::make()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['my-service', 'make']]]];
+        yield 'self setup' => ["services:\n\tname!:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- setFoo(1)\n\t\t\t- @self::setBar\n\t\t\t- setBaz: [1]\n\t\t\t- \$property: 1\n\t\t\t- Foo\\Baz()", ['classes' => ['Foo\\Baz'], 'staticMethods' => [], 'serviceMethods' => [['name', 'setFoo'], ['name', 'setBar'], ['name', 'setBaz']]]];
+        yield 'self setup of anonymous service' => ["services:\n\t-\n\t\tcreate: Foo\\Bar\n\t\tsetup:\n\t\t\t- setFoo", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo']]]];
+        yield 'self setup of decorator' => ["decorator:\n\tFoo\\Bar:\n\t\tsetup:\n\t\t\t- setFoo\n\t\t\t- @other::register(@self)", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo'], ['other', 'register']]]];
+        yield 'self outside of setup is skipped' => ["services:\n\t- Foo\\Bar(@self::make())", ['classes' => ['Foo\\Bar'], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'service callable outside of services is skipped' => ["someExtension:\n\tcallback: [@other, make]", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'service reference without method is skipped' => ["services:\n\t- Foo\\Bar(@other)", ['classes' => ['Foo\\Bar'], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'imported service is skipped' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\targuments: [Foo\\Baz()]\n\t\timported: true", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'parameters are skipped' => ["parameters:\n\tfoo: Foo\\Bar()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []]];
+        yield 'plain strings are skipped' => ["services:\n\t- Foo\\Bar", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []]];
     }
 
 }

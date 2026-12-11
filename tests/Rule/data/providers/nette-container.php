@@ -134,3 +134,145 @@ class StaticFactoryWithoutParentheses
 
     public static function register(RegisteredWithArgument $service): void {}
 }
+
+class ServiceWithMethodsParent
+{
+    public function createInParent(): void {}
+}
+
+class ServiceWithMethods extends ServiceWithMethodsParent
+{
+    public function __construct() {}
+
+    public function create(): void {}
+
+    public function createWithArgument(int $arg): void {}
+
+    public function createViaArrayCallable(): void {}
+
+    public function register(): void {}
+
+    public function registerWithArgument(RegisteredWithServiceSetup $service): void {}
+
+    public function createInExtension(): void {}
+
+    public function notCalledByExtension(): void {} // error: Unused NetteContainerProvider\ServiceWithMethods::notCalledByExtension
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\ServiceWithMethods::notCalled
+
+    public static function createStatic(): void {}
+
+    public function createMixedCase(): void {}
+
+    public function createChained(): ServiceWithMethodsForChain
+    {
+        return new ServiceWithMethodsForChain();
+    }
+}
+
+class RegisteredWithServiceSetup
+{
+    public function __construct() {}
+}
+
+interface TypedService
+{
+    public function createViaType(): void;
+}
+
+class TypedServiceImplementation implements TypedService
+{
+    public function __construct() {}
+
+    public function createViaType(): void {}
+}
+
+class NotRegisteredTypedServiceImplementation implements TypedService
+{
+    public function createViaType(): void {} // error: Unused NetteContainerProvider\NotRegisteredTypedServiceImplementation::createViaType
+}
+
+class TypedServiceOutsideConfig
+{
+    public function createViaType(): void {}
+}
+
+class NotRegisteredService
+{
+    public function create(): void {} // error: Unused NetteContainerProvider\NotRegisteredService::create
+}
+
+class TypedServiceWithBackslash
+{
+    public function createViaType(): void {}
+}
+
+class ServiceWithMethodsForChain
+{
+    // called by Nette DI, but only the first method of a chain is detected
+    public function notCalledInChain(): void {} // error: Unused NetteContainerProvider\ServiceWithMethodsForChain::notCalledInChain
+}
+
+class ImportedWithMethods
+{
+    public function create(): void {}
+}
+
+class TypeWithFactory
+{
+    public function create(): void {}
+}
+
+interface GeneratedFactory
+{
+    public function create(): GeneratedFactoryProduct;
+}
+
+class GeneratedFactoryProduct
+{
+    public function __construct() {}
+
+    public function create(): void {} // error: Unused NetteContainerProvider\GeneratedFactoryProduct::create
+}
+
+class SelfSetup
+{
+    public function setFoo(int $foo): void {}
+
+    public function setBar(): void {}
+
+    public function setBaz(int $baz): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\SelfSetup::notSetUp
+}
+
+class AnonymousSelfSetup
+{
+    public function __construct() {}
+
+    public function setFoo(): void {}
+}
+
+class DecoratedService
+{
+    public function setDecorated(): void {}
+}
+
+class DefinedInFirstFile
+{
+    public function create(): void {}
+}
+
+class DefinedInOtherFile extends DefinedInFirstFile
+{
+    public function __construct() {}
+
+    public function create(): void {}
+}
+
+class RemovedInOtherFile
+{
+    public function __construct() {}
+
+    public function create(): void {} // error: Unused NetteContainerProvider\RemovedInOtherFile::create
+}
