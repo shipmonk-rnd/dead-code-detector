@@ -110,6 +110,9 @@ parameters:
 - `SmartObject` magic calls for `@property` annotations
 - constructors of classes instantiated by the DI container, when `shipmonkDeadCode.usageProviders.nette.containerNeonPaths` is configured (requires `nette/neon`)
   - including statements like `App\Foo()` in service arguments and extension configs, and static factories like `App\Foo::create()`, `App\Foo::create` or `[App\Foo, create]`
+- methods called by the DI container on services, when `containerNeonPaths` is configured
+  - service factories and statements like `@foo::create()`, `@foo::create`, `[@foo, create]` or `@App\Foo::create()`, the `@foo` service must be defined in the configured files
+  - setup calls like `setFoo(...)` or `@self::setFoo(...)` of services and decorators
 
 #### Latte:
 - View objects passed as parameters to Latte templates (including transitively referenced ones)

@@ -1,0 +1,5 @@
+services:
+    definedInOtherFile:
+        create: NetteContainerProvider\DefinedInOtherFile
+    viaServiceDefinedInOtherFile: @definedInOtherFile::create()
+    removedInOtherFile: false
