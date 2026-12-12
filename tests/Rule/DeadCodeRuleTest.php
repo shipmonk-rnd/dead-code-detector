@@ -266,6 +266,10 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         );
 
         foreach ($fileProviders as $args) {
+            if (($args[1] ?? true) === false) {
+                continue; // requirements of the file are not met, e.g. it extends a class of another package version
+            }
+
             $files = is_array($args[0]) ? $args[0] : [$args[0]];
 
             foreach ($files as $file) {
