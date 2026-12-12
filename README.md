@@ -105,6 +105,10 @@ parameters:
 #### PHPat:
 - architecture test methods (`test*` or `#[TestRule]`) of classes registered via the `phpat.test` service tag
 
+#### MCP SDK:
+- handlers of MCP elements registered by the discovery of `mcp/sdk`: public methods with `#[McpTool]`, `#[McpResource]`, `#[McpResourceTemplate]` or `#[McpPrompt]`, or `__invoke()` of a class with one of these attributes
+- constructors of these handler classes
+
 #### Nette:
 - `handleXxx`, `renderXxx`, `actionXxx`, `injectXxx`, `createComponentXxx`
 - `SmartObject` magic calls for `@property` annotations

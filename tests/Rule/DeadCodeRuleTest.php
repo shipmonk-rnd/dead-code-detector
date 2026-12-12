@@ -61,6 +61,7 @@ use ShipMonk\PHPStan\DeadCode\Provider\EnumUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\LaravelTestLifecycleUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\LaravelUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\LatteUsageProvider;
+use ShipMonk\PHPStan\DeadCode\Provider\McpUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\MemberUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\NetteTesterUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\NetteUsageProvider;
@@ -1060,6 +1061,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'provider-doctrine-dql-nested' => [__DIR__ . '/data/providers/doctrine-dql-nested.php', self::requiresPackage('doctrine/orm', '>= 3.3')];
         yield 'provider-phpstan' => [__DIR__ . '/data/providers/phpstan.php'];
         yield 'provider-phpat' => [__DIR__ . '/data/providers/phpat.php'];
+        yield 'provider-mcp' => [__DIR__ . '/data/providers/mcp.php', self::requiresPackage('mcp/sdk', '>= 0.10')];
+        yield 'provider-mcp-0.9' => [__DIR__ . '/data/providers/mcp-lt010.php'];
         yield 'provider-eloquent' => [__DIR__ . '/data/providers/eloquent.php'];
         yield 'provider-laravel' => [__DIR__ . '/data/providers/laravel.php'];
         yield 'provider-laravel-test-lifecycle' => [__DIR__ . '/data/providers/laravel-test-lifecycle.php'];
@@ -1292,6 +1295,9 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
             new PhpatUsageProvider(
                 $this->providersEnabled,
                 $this->createPhpStanContainerMock(),
+            ),
+            new McpUsageProvider(
+                $this->providersEnabled,
             ),
             new EloquentUsageProvider(
                 $this->providersEnabled,
