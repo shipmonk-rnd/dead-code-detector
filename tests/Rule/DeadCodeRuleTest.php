@@ -32,13 +32,13 @@ use ReflectionClassConstant;
 use ReflectionEnumUnitCase;
 use ReflectionMethod;
 use ReflectionProperty;
-use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Collector\ClassDefinitionCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ConstantFetchCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\MethodCallCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\PropertyAccessCollector;
 use ShipMonk\PHPStan\DeadCode\Collector\ProvidedUsagesCollector;
 use ShipMonk\PHPStan\DeadCode\Compatibility\BackwardCompatibilityChecker;
+use ShipMonk\PHPStan\DeadCode\Compatibility\LegacyUsageCacheCleaner;
 use ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector;
 use ShipMonk\PHPStan\DeadCode\Debug\DebugUsagePrinter;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
@@ -85,13 +85,16 @@ use function array_map;
 use function array_merge;
 use function count;
 use function file_get_contents;
+use function file_put_contents;
 use function implode;
 use function in_array;
 use function is_array;
 use function iterator_to_array;
+use function mkdir;
 use function ob_end_clean;
 use function ob_start;
 use function preg_replace;
+use function rmdir;
 use function str_contains;
 use function str_replace;
 use function str_starts_with;
@@ -130,9 +133,9 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     private ?DeadCodeRule $rule = null;
 
-    private ?UsageCacheStorage $usageCacheStorage = null;
-
     private ?string $editorUrl = null;
+
+    private string $tmpDir = __DIR__ . '/../../cache/legacy-usage-cache-test';
 
     protected function getRule(): DeadCodeRule
     {
@@ -149,7 +152,6 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                     self::createReflectionProvider(),
                     ['enabled' => false, 'deduplicateAcrossViews' => false],
                 ),
-                $this->getUsageCacheStorage(),
                 new ClassHierarchy(),
                 $this->detectDeadMethods,
                 $this->detectDeadConstants,
@@ -157,7 +159,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 $this->detectNeverReadProperties,
                 $this->detectNeverWrittenProperties,
                 !$this->emitErrorsInGroups,
-                new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null),
+                new BackwardCompatibilityChecker([], trackMixedAccessParameterValue: null, offloadCollectorDataParameterValue: null),
+                new LegacyUsageCacheCleaner($this->tmpDir),
             );
         }
 
@@ -171,29 +174,17 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     {
         $reflectionProvider = self::createReflectionProvider();
 
-        $usageCacheStorage = $this->getUsageCacheStorage();
-
         return [
             new ProvidedUsagesCollector(
-                $usageCacheStorage,
                 $reflectionProvider,
                 $this->getMemberUsageProviders(),
                 $this->getMemberUsageExcluders(),
             ),
             new ClassDefinitionCollector($reflectionProvider),
-            new MethodCallCollector($usageCacheStorage, $this->getMemberUsageExcluders()),
-            new ConstantFetchCollector($usageCacheStorage, $reflectionProvider, self::getContainer()->getByType(FileTypeMapper::class), $this->getMemberUsageExcluders()),
-            new PropertyAccessCollector($usageCacheStorage, $reflectionProvider, [__DIR__ . '/data/'], $this->getMemberUsageExcluders()),
+            new MethodCallCollector($this->getMemberUsageExcluders()),
+            new ConstantFetchCollector($reflectionProvider, self::getContainer()->getByType(FileTypeMapper::class), $this->getMemberUsageExcluders()),
+            new PropertyAccessCollector($reflectionProvider, [__DIR__ . '/data/'], $this->getMemberUsageExcluders()),
         ];
-    }
-
-    private function getUsageCacheStorage(): UsageCacheStorage
-    {
-        if ($this->usageCacheStorage === null) {
-            $this->usageCacheStorage = new UsageCacheStorage(__DIR__ . '/../../cache', offloadCollectorData: true, editorMode: false);
-        }
-
-        return $this->usageCacheStorage;
     }
 
     /**
@@ -307,6 +298,21 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         $this->analyzeFiles([__DIR__ . '/data/methods/mixed/tracked.php']);
         $this->analyzeFiles([__DIR__ . '/data/constants/mixed/tracked.php']);
         $this->analyzeFiles([__DIR__ . '/data/properties/mixed/tracked.php']);
+    }
+
+    public function testLegacyUsageCacheIsDeleted(): void
+    {
+        self::assertTrue(mkdir($this->tmpDir . '/dcd/0a', recursive: true));
+        self::assertNotFalse(file_put_contents($this->tmpDir . '/dcd/0a/1b2c.dat', 'usage'));
+
+        try {
+            $this->analyzeFiles([__DIR__ . '/data/methods/mixed/tracked.php']);
+
+            self::assertDirectoryDoesNotExist($this->tmpDir . '/dcd');
+        } finally {
+            (new LegacyUsageCacheCleaner($this->tmpDir))->clean();
+            rmdir($this->tmpDir);
+        }
     }
 
     public function testMixedCallsNotTracked(): void
