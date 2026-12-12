@@ -129,6 +129,7 @@ parameters:
 - Scheduled jobs — `Schedule::job()`
 - Gates & policies — `Gate::define()`, `Gate::policy()`, `$this->authorize()` with automatic policy class resolution
 - Real-time facades — `\Facades\...` static calls mapped to the underlying class
+- Exception helpers — constructors of exception classes passed to `throw_if()` and `throw_unless()`
 - Console commands, jobs, service providers, middleware, notifications, form requests, mailables, broadcast events, JSON resources, notifiable routing
 - Test cases — `setUp{Trait}`/`tearDown{Trait}` hooks called by `setUpTraits()`, database settings read via `property_exists()` (`connectionsToTransact`, `seeder`, ...)
 
@@ -169,6 +170,9 @@ parameters:
 #### Builtin:
 - Any overridden method that originates from PHP core or extensions is not reported as dead
   - e.g. implementing `IteratorAggregate::getIterator` is automatically considered used
+  - Constructors are not included: PHP does not call a constructor only because it overrides a builtin one
+    - e.g. the constructor of a custom exception class still needs a `new`
+    - Only constructors of `SplFileInfo` children stay used, PHP calls them when it gets the class name (e.g. `SplFileInfo::setInfoClass`)
 
 #### Enum:
 - Detects usages caused by `BackedEnum::from`, `BackedEnum::tryFrom` and `UnitEnum::cases`
