@@ -20,6 +20,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Routing\Controller;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -1002,6 +1003,36 @@ class TaskFinished implements ShouldBroadcast
     }
 }
 
+// --- Broadcast channel classes (AST-based via Broadcast::channel() calls) ---
+
+class OrderChannel
+{
+    public function __construct()
+    {
+    }
+
+    public function join(): bool
+    {
+        return true;
+    }
+
+    public function helperMethod(): void // error: Unused Laravel\OrderChannel::helperMethod
+    {
+    }
+}
+
+class LeadingBackslashChannel
+{
+    public function __construct()
+    {
+    }
+
+    public function join(): bool
+    {
+        return true;
+    }
+}
+
 // --- JSON Resources ---
 
 class UserResource extends JsonResource
@@ -1196,6 +1227,13 @@ function registerPolicies(): void
     Route::get('/songs/{song}', [SongController::class, 'show']);
     Route::get('/songs/{song}/download', [SongController::class, 'download']);
     Route::post('/songs/upload', [SongController::class, 'upload']);
+}
+
+function registerChannels(): void
+{
+    Broadcast::channel('orders.{order}', OrderChannel::class);
+    Broadcast::channel('backslash.{id}', '\Laravel\LeadingBackslashChannel');
+    Broadcast::channel('closure.{id}', static fn (): bool => true);
 }
 
 // --- Real-time facades ---
