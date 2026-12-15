@@ -129,7 +129,7 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
         foreach (is_array($listen) ? $listen : [] as $listeners) {
             foreach (is_array($listeners) ? $listeners : [] as $listener) {
                 if (is_string($listener)) {
-                    $callables[] = str_contains($listener, '@') ? explode('@', $listener, 2) : [$listener, 'handle'];
+                    $callables[] = $this->parseListener($listener);
                 } elseif (is_array($listener) && is_string($listener[0] ?? null) && is_string($listener[1] ?? null)) {
                     $callables[] = [$listener[0], $listener[1]];
                 }
@@ -395,11 +395,17 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
         $usages = [];
 
         if (CaseInsensitiveName::equals($methodName, 'listen')) {
-            foreach ($this->extractClassNamesFromArg($node, $scope, 1) as $className) {
-                foreach (['handle', '__construct'] as $method) {
+            $listeners = $this->extractCallablesFromArg($node, $scope, 1);
+
+            foreach ($this->extractClassNamesFromArg($node, $scope, 1) as $listener) {
+                $listeners[] = $this->parseListener($listener);
+            }
+
+            foreach ($listeners as [$className, $listenerMethod]) {
+                foreach ([$listenerMethod, '__construct'] as $method) {
                     $usages[] = new ClassMethodUsage(
                         UsageOrigin::createRegular($node, $scope),
-                        new ClassMethodRef($className, $method, possibleDescendant: false),
+                        new ClassMethodRef(ltrim($className, '\\'), $method, possibleDescendant: false),
                     );
                 }
             }
@@ -417,6 +423,16 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
         }
 
         return $usages;
+    }
+
+    /**
+     * @return array{string, string}
+     *
+     * @see \Illuminate\Events\Dispatcher::parseClassCallable()
+     */
+    private function parseListener(string $listener): array
+    {
+        return str_contains($listener, '@') ? explode('@', $listener, 2) : [$listener, 'handle'];
     }
 
     /**

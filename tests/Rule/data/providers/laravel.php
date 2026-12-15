@@ -281,6 +281,36 @@ class OrderEventSubscriber
     }
 }
 
+class CallMethodListener
+{
+    public function __construct()
+    {
+    }
+
+    public function onAtString(): void
+    {
+    }
+
+    public function onArray(): void
+    {
+    }
+
+    public function handle(): void // error: Unused Laravel\CallMethodListener::handle
+    {
+    }
+}
+
+class CallLeadingBackslashListener
+{
+    public function handle(): void
+    {
+    }
+
+    public function onAtString(): void
+    {
+    }
+}
+
 // --- EventServiceProvider $listen and $subscribe ---
 
 class PropertyListener
@@ -1146,6 +1176,10 @@ function registerRoutesOnRegistrar(Registrar $registrar, CustomRouter $customRou
 function registerEvents(): void
 {
     Event::listen(OrderCreatedEvent::class, OrderEventListener::class);
+    Event::listen(OrderCreatedEvent::class, 'Laravel\CallMethodListener@onAtString');
+    Event::listen(OrderCreatedEvent::class, [CallMethodListener::class, 'onArray']);
+    Event::listen(OrderCreatedEvent::class, '\Laravel\CallLeadingBackslashListener');
+    Event::listen(OrderCreatedEvent::class, '\Laravel\CallLeadingBackslashListener@onAtString');
     Event::subscribe(OrderEventSubscriber::class);
 }
 
