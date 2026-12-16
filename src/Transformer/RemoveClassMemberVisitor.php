@@ -16,6 +16,7 @@ use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitorAbstract;
 use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
 use function array_filter;
+use function array_key_exists;
 use function array_key_last;
 use function array_pop;
 use function is_string;
@@ -32,9 +33,11 @@ final class RemoveClassMemberVisitor extends NodeVisitorAbstract
 
     /**
      * @param array<string, array<value-of<MemberType>, array<string, mixed>>> $deadMembers className => [type => [memberName => mixed]]
+     * @param array<string, mixed> $deadClasses className => mixed
      */
     public function __construct(
         private readonly array $deadMembers,
+        private readonly array $deadClasses,
     )
     {
     }
@@ -53,7 +56,7 @@ final class RemoveClassMemberVisitor extends NodeVisitorAbstract
         if ($node instanceof ClassLike) {
             $className = array_pop($this->currentClassStack);
 
-            if ($className !== null && isset($this->deadMembers[$className][MemberType::CLASS_LIKE->value])) {
+            if ($className !== null && array_key_exists($className, $this->deadClasses)) {
                 $this->classRemoved = true;
                 return NodeTraverser::REMOVE_NODE;
             }

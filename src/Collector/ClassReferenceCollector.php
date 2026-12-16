@@ -40,10 +40,10 @@ use PHPStan\PhpDocParser\Ast\NodeTraverser as PhpDocNodeTraverser;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\FileTypeMapper;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
+use ShipMonk\PHPStan\DeadCode\Excluder\ClassUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
-use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Visitor\PhpDocClassNameCollectingVisitor;
 use function ltrim;
@@ -403,19 +403,19 @@ final class ClassReferenceCollector implements Collector
 
         $usage = new ClassUsage(
             UsageOrigin::createRegular($node, $scope),
-            new ClassRef($analysedClassName),
+            $analysedClassName,
         );
 
         $excluderName = null;
 
         foreach ($this->memberUsageExcluders as $excludedUsageDecider) {
-            if ($excludedUsageDecider->shouldExclude($usage, $node, $scope)) {
+            if ($excludedUsageDecider instanceof ClassUsageExcluder && $excludedUsageDecider->shouldExcludeClassUsage($usage, $node, $scope)) {
                 $excluderName = $excludedUsageDecider->getIdentifier();
                 break;
             }
         }
 
-        $this->usages[] = new CollectedUsage($usage, $excluderName);
+        $this->usages[] = new CollectedClassUsage($usage, $excluderName);
     }
 
     /**

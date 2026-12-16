@@ -2,52 +2,33 @@
 
 namespace ShipMonk\PHPStan\DeadCode\Graph;
 
-use LogicException;
-use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
-use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
-
 /**
  * Usage of a class-like itself, for example a type hint, instanceof, catch or X::class.
  *
  * @immutable
  */
-final class ClassUsage extends ClassMemberUsage
+final class ClassUsage
 {
 
     /**
      * @param UsageOrigin $origin The place that references the class
+     * @param string $className The referenced class
      */
     public function __construct(
-        UsageOrigin $origin,
-        private readonly ClassRef $classRef,
+        private readonly UsageOrigin $origin,
+        private readonly string $className,
     )
     {
-        parent::__construct($origin);
     }
 
-    public function getMemberType(): MemberType
+    public function getOrigin(): UsageOrigin
     {
-        return MemberType::CLASS_LIKE;
+        return $this->origin;
     }
 
-    public function getMemberRef(): ClassRef
+    public function getClassName(): string
     {
-        return $this->classRef;
-    }
-
-    public function getAccessType(): AccessType
-    {
-        return AccessType::READ;
-    }
-
-    public function isPropagating(): bool
-    {
-        return true;
-    }
-
-    public function concretizeMixedClassNameUsage(string $className): self
-    {
-        throw new LogicException('Class usage always has a known class name');
+        return $this->className;
     }
 
 }

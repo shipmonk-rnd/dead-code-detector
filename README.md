@@ -391,6 +391,8 @@ services:
 
 The same interface is used for exclusion of test-only usages, see above.
 
+With `detect.deadClasses` enabled, `MemberUsageExcluder` receives only usages of members. To exclude also usages of classes themselves (type hints, `instanceof`, `X::class`, ...), implement `ClassUsageExcluder`. It extends `MemberUsageExcluder` and uses the same tag.
+
 > [!NOTE]
 > Excluders are called **after** providers.
 

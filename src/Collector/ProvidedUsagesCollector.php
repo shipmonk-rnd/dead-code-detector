@@ -9,8 +9,11 @@ use PHPStan\Collectors\Collector;
 use PHPStan\Reflection\ReflectionProvider;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
+use ShipMonk\PHPStan\DeadCode\Excluder\ClassUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Provider\ActivatableUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\MemberUsageProvider;
@@ -81,7 +84,7 @@ final class ProvidedUsagesCollector implements Collector
     }
 
     private function validateUsage(
-        ClassMemberUsage $usage,
+        ClassMemberUsage|ClassUsage $usage,
         MemberUsageProvider $provider,
         Node $node,
         Scope $scope,
@@ -93,7 +96,7 @@ final class ProvidedUsagesCollector implements Collector
 
         $context = sprintf(
             "It emitted usage of %s by %s for node '%s' in '%s' on line %s",
-            $usage->getMemberRef()->toHumanString(),
+            $usage instanceof ClassUsage ? $usage->getClassName() : $usage->getMemberRef()->toHumanString(),
             $provider::class,
             $node::class,
             $scope->getFile(),
@@ -118,21 +121,27 @@ final class ProvidedUsagesCollector implements Collector
     }
 
     private function resolveExclusion(
-        ClassMemberUsage $usage,
+        ClassMemberUsage|ClassUsage $usage,
         Node $node,
         Scope $scope,
-    ): CollectedUsage
+    ): CollectedUsage|CollectedClassUsage
     {
         $excluderName = null;
 
         foreach ($this->memberUsageExcluders as $excludedUsageDecider) {
-            if ($excludedUsageDecider->shouldExclude($usage, $node, $scope)) {
+            $isExcluded = $usage instanceof ClassUsage
+                ? $excludedUsageDecider instanceof ClassUsageExcluder && $excludedUsageDecider->shouldExcludeClassUsage($usage, $node, $scope)
+                : $excludedUsageDecider->shouldExclude($usage, $node, $scope);
+
+            if ($isExcluded) {
                 $excluderName = $excludedUsageDecider->getIdentifier();
                 break;
             }
         }
 
-        return new CollectedUsage($usage, $excluderName);
+        return $usage instanceof ClassUsage
+            ? new CollectedClassUsage($usage, $excluderName)
+            : new CollectedUsage($usage, $excluderName);
     }
 
 }

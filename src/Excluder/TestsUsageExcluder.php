@@ -8,6 +8,7 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Reflection\ReflectionProvider;
 use ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use function dirname;
 use function glob;
 use function is_array;
@@ -17,7 +18,7 @@ use function realpath;
 use function str_contains;
 use function str_starts_with;
 
-final class TestsUsageExcluder implements MemberUsageExcluder
+final class TestsUsageExcluder implements ClassUsageExcluder
 {
 
     private readonly ReflectionProvider $reflectionProvider;
@@ -80,12 +81,29 @@ final class TestsUsageExcluder implements MemberUsageExcluder
         Scope $scope,
     ): bool
     {
+        return $this->isProductionClassUsedInTests($usage->getMemberRef()->getClassName(), $scope);
+    }
+
+    public function shouldExcludeClassUsage(
+        ClassUsage $usage,
+        Node $node,
+        Scope $scope,
+    ): bool
+    {
+        return $this->isProductionClassUsedInTests($usage->getClassName(), $scope);
+    }
+
+    private function isProductionClassUsedInTests(
+        ?string $className,
+        Scope $scope,
+    ): bool
+    {
         if (!$this->enabled) {
             return false;
         }
 
         return $this->isWithinDevPaths($this->realpath($scope->getFile())) === true
-            && $this->isWithinDevPaths($this->getDeclarationFile($usage->getMemberRef()->getClassName())) === false;
+            && $this->isWithinDevPaths($this->getDeclarationFile($className)) === false;
     }
 
     private function isWithinDevPaths(?string $filePath): ?bool

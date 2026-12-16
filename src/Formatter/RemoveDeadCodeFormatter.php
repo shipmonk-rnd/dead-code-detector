@@ -6,19 +6,20 @@ use PHPStan\Command\AnalysisResult;
 use PHPStan\Command\ErrorFormatter\ErrorFormatter;
 use PHPStan\Command\Output;
 use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
+use ShipMonk\PHPStan\DeadCode\Error\BlackClass;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Output\OutputEnhancer;
 use ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule;
 use ShipMonk\PHPStan\DeadCode\Transformer\FileSystem;
 use ShipMonk\PHPStan\DeadCode\Transformer\RemoveDeadCodeTransformer;
+use function array_keys;
 use function count;
 
 final class RemoveDeadCodeFormatter implements ErrorFormatter
 {
-
-    private const CLASS_ITSELF = '';
 
     public function __construct(
         private readonly FileSystem $fileSystem,
@@ -45,6 +46,7 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
         }
 
         $deadMembersByFiles = [];
+        $deadClassesByFiles = [];
 
         foreach ($analysisResult->getFileSpecificErrors() as $fileSpecificError) {
             if (
@@ -58,26 +60,38 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
                 continue;
             }
 
-            /** @var list<array{blackMember: BlackMember, excludedUsages: list<ClassMemberUsage>}> $metadata */
+            /** @var list<array{blackMember?: BlackMember, blackClass?: BlackClass, excludedUsages: list<ClassMemberUsage|ClassUsage>}> $metadata */
             $metadata = $fileSpecificError->getMetadata();
 
-            /** @var BlackMember $blackMember */
-            foreach ($metadata as ['blackMember' => $blackMember, 'excludedUsages' => $excludedUsages]) {
-                $className = $blackMember->getMember()->getClassName();
-                $memberName = $blackMember->getMember()->getMemberName() ?? self::CLASS_ITSELF;
-                $file = $blackMember->getFile();
-                $type = $blackMember->getMember()->getMemberType()->value;
+            foreach ($metadata as $deadMetadata) {
+                $excludedUsages = $deadMetadata['excludedUsages'];
 
-                $deadMembersByFiles[$file][$className][$type][$memberName] = $excludedUsages;
+                if (isset($deadMetadata['blackClass'])) {
+                    $blackClass = $deadMetadata['blackClass'];
+                    $deadClassesByFiles[$blackClass->getFile()][$blackClass->getClassName()] = $excludedUsages;
+                }
+
+                if (isset($deadMetadata['blackMember'])) {
+                    $blackMember = $deadMetadata['blackMember'];
+                    $className = $blackMember->getMember()->getClassName();
+                    $memberName = $blackMember->getMember()->getMemberName();
+                    $type = $blackMember->getMember()->getMemberType()->value;
+
+                    $deadMembersByFiles[$blackMember->getFile()][$className][$type][$memberName] = $excludedUsages;
+                }
             }
         }
 
         $membersCount = 0;
         $classesCount = 0;
-        $filesCount = count($deadMembersByFiles);
+        $files = array_keys($deadMembersByFiles + $deadClassesByFiles);
+        $filesCount = count($files);
 
-        foreach ($deadMembersByFiles as $file => $deadMembersByClass) {
-            $transformer = new RemoveDeadCodeTransformer($deadMembersByClass);
+        foreach ($files as $file) {
+            $deadMembersByClass = $deadMembersByFiles[$file] ?? [];
+            $deadClasses = $deadClassesByFiles[$file] ?? [];
+
+            $transformer = new RemoveDeadCodeTransformer($deadMembersByClass, $deadClasses);
             $oldCode = $this->fileSystem->read($file);
             $newCode = $transformer->transformCode($oldCode);
 
@@ -87,13 +101,16 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
                 $this->fileSystem->write($file, $newCode);
             }
 
-            foreach ($deadMembersByClass as $className => $deadMembersByType) {
-                if (isset($deadMembersByType[MemberType::CLASS_LIKE->value])) {
-                    $classesCount++;
-                    $deletedNote = $newCode === null ? ' (file deleted)' : '';
+            foreach ($deadClasses as $className => $excludedUsages) {
+                $classesCount++;
+                $deletedNote = $newCode === null ? ' (file deleted)' : '';
 
-                    $output->writeLineFormatted(" • Removed class <fg=white>$className</>$deletedNote");
-                    $this->printExcludedUsages($output, $deadMembersByType[MemberType::CLASS_LIKE->value][self::CLASS_ITSELF] ?? []);
+                $output->writeLineFormatted(" • Removed class <fg=white>$className</>$deletedNote");
+                $this->printExcludedUsages($output, $excludedUsages);
+            }
+
+            foreach ($deadMembersByClass as $className => $deadMembersByType) {
+                if (isset($deadClasses[$className])) {
                     continue; // its members are gone with it
                 }
 
@@ -121,7 +138,7 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
     }
 
     /**
-     * @param list<ClassMemberUsage> $excludedUsages
+     * @param list<ClassMemberUsage|ClassUsage> $excludedUsages
      */
     private function printExcludedUsages(
         Output $output,
@@ -154,7 +171,6 @@ final class RemoveDeadCodeFormatter implements ErrorFormatter
             MemberType::METHOD => 'method',
             MemberType::CONSTANT => 'constant',
             MemberType::PROPERTY => 'property',
-            MemberType::CLASS_LIKE => 'class',
         };
     }
 

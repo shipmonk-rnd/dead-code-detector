@@ -42,6 +42,7 @@ use ShipMonk\PHPStan\DeadCode\Collector\ProvidedUsagesCollector;
 use ShipMonk\PHPStan\DeadCode\Compatibility\BackwardCompatibilityChecker;
 use ShipMonk\PHPStan\DeadCode\Composer\ComposerIntrospector;
 use ShipMonk\PHPStan\DeadCode\Debug\DebugUsagePrinter;
+use ShipMonk\PHPStan\DeadCode\Error\BlackClass;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Excluder\MixedUsageExcluder;
@@ -1630,7 +1631,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
         $ruleMock = (new ReflectionClass(DeadCodeRule::class))->newInstanceWithoutConstructor();
         $buildMainErrorMessages = Closure::bind(
-            fn (BlackMember $blackMember): string => $this->buildMainErrorMessages($blackMember),
+            fn (BlackClass|BlackMember $dead): string => $this->buildMainErrorMessages($dead),
             $ruleMock,
             DeadCodeRule::class,
         );
@@ -1642,19 +1643,21 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         foreach ($errors as $error) {
             $result[] = $error;
 
-            /** @var list<array{blackMember: BlackMember, transitive: bool}> $metadata */
+            /** @var list<array{blackMember: BlackMember, transitive: bool}|array{blackClass: BlackClass, transitive: bool}> $metadata */
             $metadata = $error->getMetadata();
 
-            foreach ($metadata as ['blackMember' => $blackMember, 'transitive' => $transitive]) {
-                if (!$transitive) {
+            foreach ($metadata as $deadMetadata) {
+                if (!$deadMetadata['transitive']) {
                     continue;
                 }
 
+                $dead = $deadMetadata['blackClass'] ?? $deadMetadata['blackMember'];
+
                 // @phpstan-ignore phpstanApi.constructor
                 $result[] = new Error(
-                    $buildMainErrorMessages($blackMember) . $blackMember->getExclusionMessage(),
-                    $blackMember->getFile(),
-                    $blackMember->getLine(),
+                    $buildMainErrorMessages($dead) . $dead->getExclusionMessage(),
+                    $dead->getFile(),
+                    $dead->getLine(),
                     true,
                     null,
                     null,

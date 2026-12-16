@@ -159,10 +159,6 @@ final class CollectedUsage
                     AccessType::from($accessType),
                     $callsHook,
                 ),
-                MemberType::CLASS_LIKE => new ClassUsage(
-                    $origin,
-                    new ClassRef($className ?? throw new LogicException('Deserialization failure: class usage without class name')),
-                ),
             };
         } catch (TypeError | ValueError $e) {
             throw new LogicException('Deserialization failure: ' . $e->getMessage(), 0, $e);

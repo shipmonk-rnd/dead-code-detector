@@ -21,7 +21,6 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use function array_merge;
@@ -30,7 +29,7 @@ abstract class ReflectionBasedMemberUsageProvider implements MemberUsageProvider
 {
 
     /**
-     * @return list<ClassMemberUsage>
+     * @return list<ClassMemberUsage|ClassUsage>
      */
     public function getUsages(
         Node $node,
@@ -103,7 +102,7 @@ abstract class ReflectionBasedMemberUsageProvider implements MemberUsageProvider
         return [
             new ClassUsage(
                 UsageOrigin::createVirtual($this, $usage),
-                new ClassRef($nativeClassReflection->getName()),
+                $nativeClassReflection->getName(),
             ),
         ];
     }

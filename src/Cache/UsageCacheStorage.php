@@ -5,6 +5,7 @@ namespace ShipMonk\PHPStan\DeadCode\Cache;
 use DirectoryIterator;
 use LogicException;
 use RuntimeException;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use function array_map;
 use function explode;
@@ -44,7 +45,7 @@ final class UsageCacheStorage
     }
 
     /**
-     * @param non-empty-list<CollectedUsage> $usages
+     * @param non-empty-list<CollectedUsage|CollectedClassUsage> $usages
      * @return non-empty-list<string>
      */
     public function pack(
@@ -53,7 +54,7 @@ final class UsageCacheStorage
     ): array
     {
         $serialized = array_map(
-            static fn (CollectedUsage $usage): string => $usage->serialize($scopeFile),
+            static fn (CollectedUsage|CollectedClassUsage $usage): string => $usage->serialize($scopeFile),
             $usages,
         );
 
@@ -77,7 +78,7 @@ final class UsageCacheStorage
     }
 
     /**
-     * @return non-empty-list<CollectedUsage>
+     * @return non-empty-list<CollectedUsage|CollectedClassUsage>
      */
     public function unpack(
         string $data,
@@ -85,7 +86,7 @@ final class UsageCacheStorage
     ): array
     {
         if (!$this->offloadCollectorData) {
-            return [CollectedUsage::deserialize($data, $scopeFile)];
+            return [$this->deserialize($data, $scopeFile)];
         }
 
         $this->readHashes[$data] = true;
@@ -108,10 +109,20 @@ final class UsageCacheStorage
         $usages = [];
 
         foreach (explode("\n", $content) as $line) {
-            $usages[] = CollectedUsage::deserialize($line, $scopeFile);
+            $usages[] = $this->deserialize($line, $scopeFile);
         }
 
         return $usages;
+    }
+
+    private function deserialize(
+        string $data,
+        string $scopeFile,
+    ): CollectedUsage|CollectedClassUsage
+    {
+        return CollectedClassUsage::isSerializedClassUsage($data)
+            ? CollectedClassUsage::deserialize($data, $scopeFile)
+            : CollectedUsage::deserialize($data, $scopeFile);
     }
 
     /**

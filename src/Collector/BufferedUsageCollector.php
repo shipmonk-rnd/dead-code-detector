@@ -7,6 +7,7 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\ClassMethodsNode;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 
 /**
@@ -16,7 +17,7 @@ trait BufferedUsageCollector
 {
 
     /**
-     * @var list<CollectedUsage>
+     * @var list<CollectedUsage|CollectedClassUsage>
      */
     private array $usages = [];
 

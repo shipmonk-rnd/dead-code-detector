@@ -14,7 +14,6 @@ use PHPUnit\Framework\TestCase;
 use PHPUnit\Runner\Extension\Extension;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use function count;
@@ -65,7 +64,7 @@ final class PhpUnitUsageProvider implements ActivatableUsageProvider
             return [
                 new ClassUsage(
                     UsageOrigin::createVirtual($this, VirtualUsageData::withNote('PHPUnit extension, loaded from XML configuration')),
-                    new ClassRef($classReflection->getName()),
+                    $classReflection->getName(),
                 ),
             ];
         }
@@ -81,7 +80,7 @@ final class PhpUnitUsageProvider implements ActivatableUsageProvider
             // the runner finds test classes by a directory scan, the class can also only inherit its tests
             $usages[] = new ClassUsage(
                 UsageOrigin::createVirtual($this, VirtualUsageData::withNote('Test case class, loaded by PHPUnit runner')),
-                new ClassRef($className),
+                $className,
             );
         }
 

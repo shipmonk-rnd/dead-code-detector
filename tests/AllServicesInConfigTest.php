@@ -8,6 +8,7 @@ use PHPStan\Testing\PHPStanTestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionClass;
+use ShipMonk\PHPStan\DeadCode\Error\BlackClass;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantUsage;
@@ -15,8 +16,8 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Provider\VirtualUsageData;
@@ -62,9 +63,10 @@ final class AllServicesInConfigTest extends PHPStanTestCase
             ClassConstantUsage::class,
             ClassPropertyRef::class,
             ClassPropertyUsage::class,
-            ClassRef::class,
             ClassUsage::class,
+            CollectedClassUsage::class,
             CollectedUsage::class,
+            BlackClass::class,
             BlackMember::class,
             RemoveDeadCodeTransformer::class,
             RemoveClassMemberVisitor::class,

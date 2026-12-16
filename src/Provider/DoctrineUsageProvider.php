@@ -35,7 +35,6 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
@@ -225,7 +224,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
     }
 
     /**
-     * @return list<ClassMemberUsage>
+     * @return list<ClassMemberUsage|ClassUsage>
      */
     private function getUsagesFromReflection(
         InClassNode $node,
@@ -242,7 +241,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         if ($classUsageNote !== null) {
             $usages[] = new ClassUsage(
                 UsageOrigin::createVirtual($this, VirtualUsageData::withNote($classUsageNote)),
-                new ClassRef($classReflection->getName()),
+                $classReflection->getName(),
             );
         }
 

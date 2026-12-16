@@ -35,9 +35,11 @@ final class RemoveDeadCodeTransformer
 
     /**
      * @param array<string, array<value-of<MemberType>, array<string, mixed>>> $deadMembersByClass className => [type => [memberName => mixed]]
+     * @param array<string, mixed> $deadClasses className => mixed
      */
     public function __construct(
         array $deadMembersByClass,
+        array $deadClasses,
     )
     {
         $this->phpLexer = new Lexer();
@@ -48,7 +50,7 @@ final class RemoveDeadCodeTransformer
 
         $this->removingTraverser = new PhpTraverser();
         $this->removingTraverser->addVisitor(new NameResolver(null, ['replaceNodes' => false]));
-        $this->removingVisitor = new RemoveClassMemberVisitor($deadMembersByClass);
+        $this->removingVisitor = new RemoveClassMemberVisitor($deadMembersByClass, $deadClasses);
         $this->removingTraverser->addVisitor($this->removingVisitor);
 
         $this->phpPrinter = new PhpPrinter();

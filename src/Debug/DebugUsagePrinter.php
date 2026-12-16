@@ -11,16 +11,19 @@ use PHPStan\TrinaryLogic;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
 use ShipMonk\PHPStan\DeadCode\Enum\NeverReportedReason;
+use ShipMonk\PHPStan\DeadCode\Error\BlackClass;
 use ShipMonk\PHPStan\DeadCode\Error\BlackMember;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Output\OutputEnhancer;
 use ShipMonk\PHPStan\DeadCode\Output\TextUtils;
 use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
+use ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule;
 use function array_map;
 use function array_reverse;
 use function array_sum;
@@ -38,6 +41,8 @@ final class DebugUsagePrinter
 
     public const ANY_MEMBER = "\0";
 
+    private const CLASS_USAGE_WORD = 'references';
+
     private readonly OutputEnhancer $outputEnhancer;
 
     private readonly ReflectionProvider $reflectionProvider;
@@ -47,21 +52,21 @@ final class DebugUsagePrinter
     /**
      * memberKey => usage info
      *
-     * @var array<string, array{typename: string, memberType: MemberType, accessType: AccessType, analysed?: bool, usages?: list<CollectedUsage>, eliminationPath?: array<string, ClassMemberUsage>, neverReported?: value-of<NeverReportedReason>}>
+     * @var array<string, array{typename: string, usageWord: string, analysed?: bool, usages?: list<CollectedUsage|CollectedClassUsage>, eliminationPath?: array<string, ClassMemberUsage|ClassUsage>, neverReported?: value-of<NeverReportedReason>}>
      */
     private array $debugMembers;
 
     /**
      * callerKey => array<calleeKey, usage>, the one usage that the rule keeps for each edge of its usage graph
      *
-     * @var array<string, array<string, ClassMemberUsage>>
+     * @var array<string, array<string, ClassMemberUsage|ClassUsage>>
      */
     private array $edgeUsages = [];
 
     /**
      * memberKey => first usage that makes the member an entry point
      *
-     * @var array<string, ClassMemberUsage>
+     * @var array<string, ClassMemberUsage|ClassUsage>
      */
     private array $entryUsages = [];
 
@@ -276,9 +281,7 @@ final class DebugUsagePrinter
             }
 
             $typeName = $debugMember['typename'];
-            $accessType = $debugMember['accessType'];
-            $memberType = $debugMember['memberType'];
-            $operationName = $this->getUsageWord($memberType, $accessType);
+            $operationName = $debugMember['usageWord'];
 
             $output->writeLineFormatted(sprintf("\n<fg=cyan>%s</> %s", $this->prettyMemberKey($memberKey), $operationName));
 
@@ -292,7 +295,9 @@ final class DebugUsagePrinter
                         $output->writeLineFormatted(sprintf('| <fg=gray>entry</> <fg=white>%s</>', $entrypoint));
                     }
 
-                    $usage = $this->getUsageWord($fragmentUsage->getMemberType(), $fragmentUsage->getAccessType());
+                    $usage = $fragmentUsage instanceof ClassUsage
+                        ? self::CLASS_USAGE_WORD
+                        : $this->getUsageWord($fragmentUsage->getMemberType(), $fragmentUsage->getAccessType());
                     $indent = str_repeat('  ', $depth) . "<fg=gray>$usage</> ";
 
                     $nextFragmentUsage = next($debugMember['eliminationPath']);
@@ -366,7 +371,7 @@ final class DebugUsagePrinter
      * @param list<string> $alternativeKeys
      */
     public function recordUsage(
-        CollectedUsage $collectedUsage,
+        CollectedUsage|CollectedClassUsage $collectedUsage,
         array $alternativeKeys,
     ): void
     {
@@ -374,7 +379,7 @@ final class DebugUsagePrinter
             return;
         }
 
-        if ($alternativeKeys === []) {
+        if ($alternativeKeys === [] && $collectedUsage instanceof CollectedUsage) {
             // this can happen for references outside analysed files
             $originalRef = $collectedUsage->getUsage()->getMemberRef();
             $accessType = $collectedUsage->getUsage()->getAccessType();
@@ -396,20 +401,24 @@ final class DebugUsagePrinter
 
     /**
      * @param array<string, BlackMember> $blackMembers
+     * @param array<string, BlackClass> $blackClasses
      */
-    public function markAnalysedMembers(array $blackMembers): void
+    public function markAnalysedMembers(
+        array $blackMembers,
+        array $blackClasses,
+    ): void
     {
         $this->analysed = true;
 
         foreach ($this->debugMembers as $memberKey => $debugMember) {
-            $this->debugMembers[$memberKey]['analysed'] = isset($blackMembers[$memberKey]);
+            $this->debugMembers[$memberKey]['analysed'] = isset($blackMembers[$memberKey]) || isset($blackClasses[$memberKey]);
         }
     }
 
     public function recordEdgeUsage(
         string $callerKey,
         string $calleeKey,
-        ClassMemberUsage $usage,
+        ClassMemberUsage|ClassUsage $usage,
     ): void
     {
         if ($this->debugMembers === []) {
@@ -421,7 +430,7 @@ final class DebugUsagePrinter
 
     public function recordEntryUsage(
         string $memberKey,
-        ClassMemberUsage $usage,
+        ClassMemberUsage|ClassUsage $usage,
     ): void
     {
         if ($this->debugMembers === []) {
@@ -456,8 +465,21 @@ final class DebugUsagePrinter
     }
 
     /**
+     * @param array<string, string|null> $callers key => the node that the walk came from, null for an entry point
+     */
+    public function markClassAsWhite(
+        string $classKey,
+        array $callers,
+    ): void
+    {
+        if (isset($this->debugMembers[$classKey])) {
+            $this->debugMembers[$classKey]['eliminationPath'] = $this->buildEliminationPath($classKey, $callers);
+        }
+    }
+
+    /**
      * @param array<string, string|null> $callers
-     * @return array<string, ClassMemberUsage> memberKey => usage, from the entry point to the member
+     * @return array<string, ClassMemberUsage|ClassUsage> memberKey => usage, from the entry point to the member
      */
     private function buildEliminationPath(
         string $memberKey,
@@ -501,7 +523,7 @@ final class DebugUsagePrinter
 
     /**
      * @param list<string> $debugMembers
-     * @return array<string, array{typename: string, memberType: MemberType, accessType: AccessType, usages?: list<CollectedUsage>, eliminationPath?: array<string, ClassMemberUsage>, neverReported?: value-of<NeverReportedReason>}>
+     * @return array<string, array{typename: string, usageWord: string, usages?: list<CollectedUsage|CollectedClassUsage>, eliminationPath?: array<string, ClassMemberUsage|ClassUsage>, neverReported?: value-of<NeverReportedReason>}>
      */
     private function buildDebugMemberKeys(array $debugMembers): array
     {
@@ -516,10 +538,9 @@ final class DebugUsagePrinter
                 }
 
                 $className = $this->reflectionProvider->getClass($normalizedClass)->getName();
-                $result[ClassRef::buildKey($className)] = [
+                $result[DeadCodeRule::buildClassKey($className)] = [
                     'typename' => $className,
-                    'memberType' => MemberType::CLASS_LIKE,
-                    'accessType' => AccessType::READ,
+                    'usageWord' => self::CLASS_USAGE_WORD,
                 ];
                 continue;
             }
@@ -561,8 +582,7 @@ final class DebugUsagePrinter
                 }
                 $result[$newKeys[0]] = [
                     'typename' => $normalizedClass,
-                    'memberType' => $ref->getMemberType(),
-                    'accessType' => $accessType,
+                    'usageWord' => $this->getUsageWord($ref->getMemberType(), $accessType),
                 ];
             }
         }
@@ -571,7 +591,7 @@ final class DebugUsagePrinter
     }
 
     /**
-     * @param list<CollectedUsage> $collectedUsages
+     * @param list<CollectedUsage|CollectedClassUsage> $collectedUsages
      */
     private function allUsagesExcluded(array $collectedUsages): bool
     {
@@ -593,7 +613,6 @@ final class DebugUsagePrinter
             MemberType::METHOD => 'calls',
             MemberType::CONSTANT => 'fetches',
             MemberType::PROPERTY => $accessType === AccessType::READ ? 'reads' : 'writes',
-            MemberType::CLASS_LIKE => 'references',
         };
     }
 
@@ -603,7 +622,6 @@ final class DebugUsagePrinter
             MemberType::METHOD => 'method',
             MemberType::CONSTANT => 'constant',
             MemberType::PROPERTY => 'property',
-            MemberType::CLASS_LIKE => 'class',
         };
     }
 

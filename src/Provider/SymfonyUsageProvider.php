@@ -44,7 +44,6 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
-use ShipMonk\PHPStan\DeadCode\Graph\ClassRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
@@ -356,7 +355,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         return [
             new ClassUsage(
                 UsageOrigin::createVirtual($this, VirtualUsageData::withNote($note)),
-                new ClassRef($className),
+                $className,
             ),
         ];
     }

@@ -23,6 +23,60 @@ final class SerializationTest extends TestCase
         self::assertEquals($expected, CollectedUsage::deserialize($serialized, $filePath));
     }
 
+    #[DataProvider('provideClassUsageData')]
+    public function testClassUsageSerialization(
+        string $filePath,
+        CollectedClassUsage $expected,
+        string $serialized,
+    ): void
+    {
+        self::assertSame($serialized, $expected->serialize($filePath));
+        self::assertTrue(CollectedClassUsage::isSerializedClassUsage($serialized));
+        self::assertEquals($expected, CollectedClassUsage::deserialize($serialized, $filePath));
+    }
+
+    /**
+     * @return iterable<string, array{string, CollectedClassUsage, string}>
+     */
+    public static function provideClassUsageData(): iterable
+    {
+        yield 'from class-level code' => [
+            '/app/index.php',
+            new CollectedClassUsage(
+                new ClassUsage(
+                    new UsageOrigin(className: 'Clazz', memberName: null, memberType: null, accessType: null, fileName: '/app/index.php', line: 7, provider: null, note: null),
+                    'Other',
+                ),
+                null,
+            ),
+            'class[null,"Clazz",null,null,null,"_",7,null,null,"Other"]',
+        ];
+
+        yield 'excluded, from a method in other file' => [
+            '/app/different.php',
+            new CollectedClassUsage(
+                new ClassUsage(
+                    new UsageOrigin(className: 'Clazz', memberName: 'method', memberType: MemberType::METHOD, accessType: AccessType::READ, fileName: '/app/index.php', line: 7, provider: null, note: null),
+                    'Other',
+                ),
+                'tests',
+            ),
+            'class["tests","Clazz","method",1,1,"\/app\/index.php",7,null,null,"Other"]',
+        ];
+
+        yield 'virtual' => [
+            '/app/index.php',
+            new CollectedClassUsage(
+                new ClassUsage(
+                    new UsageOrigin(className: null, memberName: null, memberType: null, accessType: null, fileName: null, line: null, provider: 'Provider', note: 'note'),
+                    'Other',
+                ),
+                null,
+            ),
+            'class[null,null,null,null,null,null,null,"Provider","note","Other"]',
+        ];
+    }
+
     public function testNestedFormatOfOlderVersionsFails(): void
     {
         $nested = '{"e":null,"t":1,"a":1,"p":true,"o":{"c":"Clazz","m":"method","a":1,"t":1,"f":"_","l":7,"p":null,"n":null},"m":{"c":"Clazz","m":"other","d":false,"e":null}}';
@@ -60,18 +114,6 @@ final class SerializationTest extends TestCase
                 'excluder',
             ),
             '["excluder",2,1,true,"Clazz","method",1,1,"\/app\/index.php",7,null,null,null,"CONSTANT",true,0,false]',
-        ];
-
-        yield 'class usage from class-level code' => [
-            '/app/index.php',
-            new CollectedUsage(
-                new ClassUsage(
-                    new UsageOrigin(className: 'Clazz', memberName: null, memberType: null, accessType: null, fileName: '/app/index.php', line: 7, provider: null, note: null),
-                    new ClassRef('Other'),
-                ),
-                null,
-            ),
-            '[null,4,1,true,"Clazz",null,null,null,"_",7,null,null,"Other",null,false,null,false]',
         ];
 
         yield 'virtual usage that needs a used class' => [
