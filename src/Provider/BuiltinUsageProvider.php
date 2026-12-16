@@ -7,7 +7,9 @@ use ReflectionClassConstant;
 use ReflectionMethod;
 use ReflectionProperty;
 use Reflector;
+use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
+use SplFileInfo;
 use function ucfirst;
 
 final class BuiltinUsageProvider extends ReflectionBasedMemberUsageProvider implements ActivatableUsageProvider
@@ -21,6 +23,10 @@ final class BuiltinUsageProvider extends ReflectionBasedMemberUsageProvider impl
 
     public function shouldMarkMethodAsUsed(ReflectionMethod $method): ?VirtualUsageData
     {
+        if ($this->isConstructor($method) && !$this->isConstructorCalledByPhp($method->getDeclaringClass())) {
+            return null;
+        }
+
         return $this->shouldMarkMemberAsUsed($method);
     }
 
@@ -37,6 +43,25 @@ final class BuiltinUsageProvider extends ReflectionBasedMemberUsageProvider impl
     protected function shouldMarkPropertyAsWritten(ReflectionProperty $property): ?VirtualUsageData
     {
         return $this->shouldMarkMemberAsUsed($property);
+    }
+
+    /**
+     * ReflectionMethod::isConstructor() is true also for a method named as its class, which PHP 8 does not call as a constructor
+     */
+    private function isConstructor(ReflectionMethod $method): bool
+    {
+        return CaseInsensitiveName::equals($method->getName(), '__construct');
+    }
+
+    /**
+     * PHP does not call a constructor only because it overrides a builtin one.
+     * SplFileInfo is the exception: setInfoClass(), setFileClass(), getFileInfo() and getPathInfo() get a class name and PHP calls its constructor.
+     *
+     * @param ReflectionClass<object> $class
+     */
+    private function isConstructorCalledByPhp(ReflectionClass $class): bool
+    {
+        return $class->isSubclassOf(SplFileInfo::class);
     }
 
     /**
