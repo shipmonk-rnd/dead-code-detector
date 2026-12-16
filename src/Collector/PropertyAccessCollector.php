@@ -23,7 +23,6 @@ use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\TypeUtils;
 use Serializable;
-use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
@@ -51,13 +50,11 @@ final class PropertyAccessCollector implements Collector
      * @param list<MemberUsageExcluder> $memberUsageExcluders
      */
     public function __construct(
-        UsageCacheStorage $usageCacheStorage,
         private readonly ReflectionProvider $reflectionProvider,
         private readonly array $analysedPaths,
         private readonly array $memberUsageExcluders,
     )
     {
-        $this->usageCacheStorage = $usageCacheStorage;
     }
 
     public function getNodeType(): string
