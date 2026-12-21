@@ -4,6 +4,13 @@ namespace ShipMonk\PHPStan\DeadCode\Rule;
 
 use LogicException;
 use PhpParser\Node;
+use PhpParser\Node\Const_;
+use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Param;
+use PhpParser\Node\PropertyItem;
+use PhpParser\Node\Scalar\Int_;
+use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\EnumCase;
 use PHPStan\Analyser\Scope;
 use PHPStan\Command\Output;
 use PHPStan\Diagnose\DiagnoseExtension;
@@ -87,10 +94,10 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      *      kind: value-of<ClassLikeKind>,
      *      name: string,
      *      file: string,
-     *      cases: array<string, array{line: int}>,
-     *      constants: array<string, array{line: int}>,
-     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
-     *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
+     *      cases: array<string, array{line: int, start: int, end: int}>,
+     *      constants: array<string, array{line: int, start: int, end: int}>,
+     *      properties: array<string, array{line: int, start: int, end: int, promoted: bool, default: bool, virtual: bool, setHook: bool}>,
+     *      methods: array<string, array{line: int, start: int, end: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
      *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
      *      interfaces: array<string, null>
@@ -948,6 +955,10 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         $builder->metadata($metadata);
 
+        foreach ($blackMembersGroup as $blackMember) {
+            $builder->removeNode($this->createNodeToRemove($blackMember), $blackMember->getFile());
+        }
+
         sort($tips);
 
         foreach ($tips as $tip) {
@@ -955,6 +966,28 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         return $builder->build();
+    }
+
+    /**
+     * PHPStan finds the node to remove by its class and its position in the file.
+     * The node itself does not have to come from the parsed file.
+     */
+    private function createNodeToRemove(BlackMember $blackMember): Node
+    {
+        $member = $blackMember->getMember();
+        $name = $member->getMemberName();
+        $key = $this->getTypeDefinitionKeysForMemberType($member)[0];
+        $data = $this->typeDefinitions[$member->getClassName()][$key][$name] ?? throw new LogicException("Definition of {$member->toHumanString()} not found");
+        $position = ['startFilePos' => $data['start'], 'endFilePos' => $data['end']];
+
+        return match ($key) {
+            'methods' => new ClassMethod($name, [], $position),
+            'cases' => new EnumCase($name, null, [], $position),
+            'constants' => new Const_($name, new Int_(0), $position),
+            'properties' => ($data['promoted'] ?? false)
+                ? new Param(new Variable($name), attributes: $position)
+                : new PropertyItem($name, null, $position),
+        };
     }
 
     private function buildMainErrorMessages(BlackMember $blackMember): string
@@ -1082,7 +1115,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
     /**
      * @param ClassMemberRef<string, ?string> $memberRef
-     * @return list<'methods'|'constants'|'cases'|'properties'>
+     * @return non-empty-list<'methods'|'constants'|'cases'|'properties'>
      */
     private function getTypeDefinitionKeysForMemberType(ClassMemberRef $memberRef): array
     {
