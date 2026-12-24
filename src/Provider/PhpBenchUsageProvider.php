@@ -147,6 +147,7 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
     }
 
     /**
+     * @param class-string $attributeClass
      * @return list<string>
      */
     private function getMethodNamesFromAttribute(
