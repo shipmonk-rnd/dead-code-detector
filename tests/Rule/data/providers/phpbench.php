@@ -157,3 +157,64 @@ abstract class BenchmarkBase
 final class ChildOfBaseBench extends BenchmarkBase
 {
 }
+
+#[ParamProviders('provideForClass')]
+class ClassParamsBench
+{
+
+    public function benchSomething(array $params): void
+    {
+    }
+
+    public function provideForClass(): array
+    {
+        return [];
+    }
+
+    public function unusedHelper(): void // error: Unused PhpBench\ClassParamsBench::unusedHelper
+    {
+    }
+
+}
+
+/**
+ * @ParamProviders({"provideForAnnotatedClass"})
+ */
+class AnnotationClassParamsBench
+{
+
+    public function benchSomething(array $params): void
+    {
+    }
+
+    public function provideForAnnotatedClass(): array
+    {
+        return [];
+    }
+
+}
+
+abstract class SharedSetupBenchCase
+{
+
+    public function setUpShared(): void
+    {
+    }
+
+    public function provideShared(): array
+    {
+        return [];
+    }
+
+}
+
+#[BeforeMethods('setUpShared')]
+#[ParamProviders('provideShared')]
+final class UsesSharedSetupBench extends SharedSetupBenchCase
+{
+
+    public function benchSomething(array $params): void
+    {
+    }
+
+}
