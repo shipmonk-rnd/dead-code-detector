@@ -55,16 +55,15 @@ parameters:
             message: "#but it's missing from the PHPDoc @throws tag\\.$#" # allow uncatched exceptions in tests
             path: tests/*
 
-        # allow referencing any attribute classes (ReflectionProperty variant only triggers on PHP 8.1,
-        # where Symfony Console 6.x is installed and MapInput/Argument/Option attribute classes are unknown)
+        # allow referencing any attribute classes
         - '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionClass\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
         - '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionMethod\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
         -
             message: '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionEnum\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
-            reportUnmatched: false # not reported by PHPStan 2.3
+            reportUnmatched: false # reported since PHPStan 2.4.1
         -
             message: '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionParameter\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
-            reportUnmatched: false # not reported by PHPStan 2.3
+            reportUnmatched: false # reported since PHPStan 2.4.1
         -
             message: '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionProperty\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
-            reportUnmatched: false
+            reportUnmatched: false # reported since PHPStan 2.4.1
