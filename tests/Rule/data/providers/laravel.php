@@ -782,6 +782,32 @@ class InvoiceNotification extends Notification
         return true;
     }
 
+    public function databaseType(object $notifiable): string
+    {
+        return 'invoice-paid';
+    }
+
+    public function initialDatabaseReadAtValue(object $notifiable): ?\DateTimeInterface
+    {
+        return null;
+    }
+
+    public function broadcastType(): string
+    {
+        return 'invoice.paid';
+    }
+
+    public function broadcastAs(): string
+    {
+        return 'invoice.paid';
+    }
+
+    /** @return array<string, mixed> */
+    public function broadcastWith(): array
+    {
+        return [];
+    }
+
     private function helperMethod(): void // error: Unused Laravel\InvoiceNotification::helperMethod
     {
     }

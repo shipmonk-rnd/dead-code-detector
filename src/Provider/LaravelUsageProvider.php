@@ -1023,6 +1023,7 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
         $notificationMethods = [
             'via', 'toMail', 'toArray', 'toDatabase', 'toBroadcast', 'toVonage', 'toSlack',
             'afterSending', 'shouldSend',
+            'databaseType', 'initialDatabaseReadAtValue', 'broadcastType', 'broadcastAs', 'broadcastWith',
         ];
 
         if (CaseInsensitiveName::isOneOf($methodName, $notificationMethods)) {
