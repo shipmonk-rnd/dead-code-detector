@@ -60,5 +60,11 @@ parameters:
         - '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionClass\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
         - '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionMethod\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
         -
+            message: '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionEnum\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
+            reportUnmatched: false # not reported by PHPStan 2.3
+        -
+            message: '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionParameter\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
+            reportUnmatched: false # not reported by PHPStan 2.3
+        -
             message: '#^Parameter \#1 \$name of method PHPStan\\BetterReflection\\Reflection\\Adapter\\ReflectionProperty\:\:getAttributes\(\) expects class\-string\|null, string given\.$#'
             reportUnmatched: false
