@@ -8,6 +8,8 @@ use PhpBench\Attributes\BeforeMethods;
 use PhpBench\Attributes\ParamProviders;
 use PhpParser\Node;
 use PHPStan\Analyser\Scope;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionEnum;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 use PHPStan\Node\InClassNode;
 use PHPStan\PhpDocParser\Lexer\Lexer;
@@ -16,7 +18,6 @@ use PHPStan\PhpDocParser\Parser\TokenIterator;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
-use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use function array_merge;
 use function explode;
 use function is_array;
@@ -70,6 +71,34 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
         }
 
         $usages = [];
+        $classLevelParamProviders = [];
+        $classLevelBeforeAfterMethods = [];
+
+        // PhpBench applies class-level metadata of the whole hierarchy to every subject
+        foreach ([$classReflection, ...$classReflection->getParents()] as $class) {
+            $reflection = $class->getNativeReflection();
+
+            $classLevelParamProviders = array_merge(
+                $classLevelParamProviders,
+                $this->getMethodNamesFromAnnotation($reflection->getDocComment(), '@ParamProviders'),
+                $this->getParamProvidersFromAttributes($reflection),
+            );
+            $classLevelBeforeAfterMethods = array_merge(
+                $classLevelBeforeAfterMethods,
+                $this->getMethodNamesFromAnnotation($reflection->getDocComment(), '@BeforeMethods'),
+                $this->getMethodNamesFromAnnotation($reflection->getDocComment(), '@AfterMethods'),
+                $this->getMethodNamesFromAttribute($reflection, BeforeMethods::class),
+                $this->getMethodNamesFromAttribute($reflection, AfterMethods::class),
+            );
+        }
+
+        foreach ($classLevelParamProviders as $paramProvider) {
+            $usages[] = $this->createUsage($className, $paramProvider, 'Param provider method, used by class-level metadata');
+        }
+
+        foreach ($classLevelBeforeAfterMethods as $beforeAfterMethod) {
+            $usages[] = $this->createUsage($className, $beforeAfterMethod, 'Before/After method');
+        }
 
         foreach ($classReflection->getNativeReflection()->getMethods() as $method) {
             if (!$method->isPublic()) {
@@ -107,10 +136,6 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
             if ($this->isBenchmarkMethod($method)) {
                 $usages[] = $this->createUsage($className, $methodName, 'Benchmark method');
             }
-
-            if ($this->isBeforeOrAfterMethod($method)) {
-                $usages[] = $this->createUsage($className, $methodName, 'Before/After method');
-            }
         }
 
         return $usages;
@@ -122,16 +147,17 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
     }
 
     /**
+     * @param class-string $attributeClass
      * @return list<string>
      */
     private function getMethodNamesFromAttribute(
-        ReflectionMethod $method,
+        ReflectionClass|ReflectionEnum|ReflectionMethod $reflection,
         string $attributeClass,
     ): array
     {
         $result = [];
 
-        foreach ($method->getAttributes($attributeClass) as $attribute) {
+        foreach ($reflection->getAttributes($attributeClass) as $attribute) {
             $methods = $attribute->getArguments()[0] ?? $attribute->getArguments()['methods'] ?? [];
             if (!is_array($methods)) {
                 $methods = [$methods];
@@ -145,52 +171,6 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
         }
 
         return $result;
-    }
-
-    private function isBeforeOrAfterMethod(ReflectionMethod $method): bool
-    {
-        $classReflection = $method->getDeclaringClass();
-        $methodName = $method->getName();
-
-        // Check class-level annotations
-        $docComment = $classReflection->getDocComment();
-        if ($docComment !== false) {
-            $beforeMethodsFromAnnotations = $this->getMethodNamesFromAnnotation($docComment, '@BeforeMethods');
-            $afterMethodsFromAnnotations = $this->getMethodNamesFromAnnotation($docComment, '@AfterMethods');
-
-            if (CaseInsensitiveName::isOneOf($methodName, $beforeMethodsFromAnnotations) || CaseInsensitiveName::isOneOf($methodName, $afterMethodsFromAnnotations)) {
-                return true;
-            }
-        }
-
-        // Check class-level attributes
-        foreach ($classReflection->getAttributes(BeforeMethods::class) as $attribute) {
-            $methods = $attribute->getArguments()[0] ?? $attribute->getArguments()['methods'] ?? [];
-            if (!is_array($methods)) {
-                $methods = [$methods];
-            }
-
-            foreach ($methods as $beforeMethod) {
-                if (is_string($beforeMethod) && CaseInsensitiveName::equals($beforeMethod, $methodName)) {
-                    return true;
-                }
-            }
-        }
-
-        foreach ($classReflection->getAttributes(AfterMethods::class) as $attribute) {
-            $methods = $attribute->getArguments()[0] ?? $attribute->getArguments()['methods'] ?? [];
-            if (!is_array($methods)) {
-                $methods = [$methods];
-            }
-
-            foreach ($methods as $afterMethod) {
-                if (is_string($afterMethod) && CaseInsensitiveName::equals($afterMethod, $methodName)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -247,11 +227,11 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
     /**
      * @return list<string>
      */
-    private function getParamProvidersFromAttributes(ReflectionMethod $method): array
+    private function getParamProvidersFromAttributes(ReflectionClass|ReflectionEnum|ReflectionMethod $reflection): array
     {
         $result = [];
 
-        foreach ($method->getAttributes(ParamProviders::class) as $providerAttributeReflection) {
+        foreach ($reflection->getAttributes(ParamProviders::class) as $providerAttributeReflection) {
             $providers = $providerAttributeReflection->getArguments()[0]
                 ?? $providerAttributeReflection->getArguments()['providers']
                 ?? [];
