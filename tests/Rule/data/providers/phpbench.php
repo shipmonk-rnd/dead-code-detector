@@ -218,3 +218,67 @@ final class UsesSharedSetupBench extends SharedSetupBenchCase
     }
 
 }
+
+#[BeforeMethods('setUpFromParentAttribute')]
+#[AfterMethods('tearDownFromParentAttribute')]
+#[ParamProviders('provideFromParentAttribute')]
+abstract class ParentAttributesBenchCase
+{
+}
+
+final class UsesParentAttributesBench extends ParentAttributesBenchCase
+{
+
+    public function setUpFromParentAttribute(): void
+    {
+    }
+
+    public function tearDownFromParentAttribute(): void
+    {
+    }
+
+    public function provideFromParentAttribute(): array
+    {
+        return [];
+    }
+
+    public function benchSomething(array $params): void
+    {
+    }
+
+    public function unusedHelper(): void // error: Unused PhpBench\UsesParentAttributesBench::unusedHelper
+    {
+    }
+
+}
+
+/**
+ * @BeforeMethods({"setUpFromParentAnnotation"})
+ * @AfterMethods({"tearDownFromParentAnnotation"})
+ * @ParamProviders({"provideFromParentAnnotation"})
+ */
+abstract class ParentAnnotationsBenchCase
+{
+}
+
+final class UsesParentAnnotationsBench extends ParentAnnotationsBenchCase
+{
+
+    public function setUpFromParentAnnotation(): void
+    {
+    }
+
+    public function tearDownFromParentAnnotation(): void
+    {
+    }
+
+    public function provideFromParentAnnotation(): array
+    {
+        return [];
+    }
+
+    public function benchSomething(array $params): void
+    {
+    }
+
+}
