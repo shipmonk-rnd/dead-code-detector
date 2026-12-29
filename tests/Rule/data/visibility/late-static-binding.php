@@ -54,8 +54,25 @@ class PairEnum {
     }
 }
 
+trait AbstractPairTrait {
+    abstract protected static function mapping(): int;
+
+    public function pair(): int { // no error - used externally
+        return static::mapping();
+    }
+}
+
+final class FinalPairEnum {
+    use AbstractPairTrait;
+
+    protected static function mapping(): int { // no error - the trait declares it as abstract protected
+        return 1;
+    }
+}
+
 function test(): void {
     (new InotifyMonitor())->run();
     (new FinalMonitor())->run();
     (new PairEnum())->pair();
+    (new FinalPairEnum())->pair();
 }

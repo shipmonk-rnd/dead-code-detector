@@ -307,6 +307,17 @@ final class UselessVisibilityAnalyser
             }
         }
 
+        if ($memberType === MemberType::METHOD) {
+            foreach ($this->getTraitsOf($holder) as $usedTrait) {
+                $traitMethod = $this->findMember($usedTrait, $memberType, $memberName);
+
+                if ($traitMethod !== null && ($traitMethod['abstract'] ?? false)) {
+                    // PHP does not check it, but the abstract method of the trait states the contract
+                    $floor = $this->wider($floor, $this->getEffectiveVisibility($traitMethod['visibility']));
+                }
+            }
+        }
+
         foreach ($this->classHierarchy->getClassDescendants($holder) as $descendant) {
             if ($this->getDeclaredVisibility($descendant, $memberType, $memberName) !== null) {
                 return $this->wider($floor, Visibility::PROTECTED); // keep the override an override
