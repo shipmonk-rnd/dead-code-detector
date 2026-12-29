@@ -18,6 +18,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function is_array;
 use function is_string;
 use function str_starts_with;
@@ -157,7 +158,7 @@ final class EloquentUsageProvider implements ActivatableUsageProvider
         }
 
         $nativeReflection = $classReflection->getNativeReflection();
-        $attributes = $nativeReflection->getAttributes('Illuminate\Database\Eloquent\Attributes\ObservedBy');
+        $attributes = ReflectionHelper::getAttributes($nativeReflection, 'Illuminate\Database\Eloquent\Attributes\ObservedBy');
 
         $usages = [];
 

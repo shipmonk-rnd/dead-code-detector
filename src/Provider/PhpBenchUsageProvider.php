@@ -17,6 +17,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function array_merge;
 use function explode;
 use function is_array;
@@ -131,7 +132,7 @@ final class PhpBenchUsageProvider implements ActivatableUsageProvider
     {
         $result = [];
 
-        foreach ($method->getAttributes($attributeClass) as $attribute) {
+        foreach (ReflectionHelper::getAttributes($method, $attributeClass) as $attribute) {
             $methods = $attribute->getArguments()[0] ?? $attribute->getArguments()['methods'] ?? [];
             if (!is_array($methods)) {
                 $methods = [$methods];

@@ -25,6 +25,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function array_map;
 use function count;
 use function explode;
@@ -252,7 +253,7 @@ final class TwigUsageProvider implements ActivatableUsageProvider
         string $attributeClass,
     ): bool
     {
-        return $method->getAttributes($attributeClass) !== [];
+        return ReflectionHelper::hasAttribute($method, $attributeClass);
     }
 
     private function createUsage(
