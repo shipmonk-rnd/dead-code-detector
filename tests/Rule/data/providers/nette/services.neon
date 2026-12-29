@@ -37,6 +37,7 @@ services:
     viaInheritedServiceMethod: @serviceWithMethods::createInParent()
     viaTypedServiceMethod: @NetteContainerProvider\TypedService::createViaType()
     typedServiceImplementation: NetteContainerProvider\TypedServiceImplementation
+    typedServiceImplementationWithInheritedMethod: NetteContainerProvider\TypedServiceImplementationWithInheritedMethod
     viaTypedServiceMethodOutsideConfig: @NetteContainerProvider\TypedServiceOutsideConfig::createViaType()
     withServiceSetup:
         type: NetteContainerProvider\RegisteredWithServiceSetup
@@ -93,6 +94,9 @@ services:
 
 decorator:
     NetteContainerProvider\DecoratedService:
+        setup:
+            - setDecorated
+    NetteContainerProvider\DecoratedInterface:
         setup:
             - setDecorated
     importedWithArgument:

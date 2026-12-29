@@ -113,6 +113,7 @@ parameters:
 - methods called by the DI container on services, when `containerNeonPaths` is configured
   - service factories and statements like `@foo::create()`, `@foo::create`, `[@foo, create]` or `@App\Foo::create()`, the `@foo` service must be defined in the configured files
   - setup calls like `setFoo(...)` or `@self::setFoo(...)` of services and decorators
+  - a call on a type (`@App\Foo::create()`, setup of a decorator) marks the method in every class of that type
 
 #### Latte:
 - View objects passed as parameters to Latte templates (including transitively referenced ones)

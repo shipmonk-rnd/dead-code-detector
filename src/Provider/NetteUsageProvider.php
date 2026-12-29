@@ -16,6 +16,7 @@ use PHPStan\Reflection\ReflectionProvider;
 use ReflectionMethod;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use function array_key_first;
+use function array_keys;
 use function array_map;
 use function class_exists;
 use function count;
@@ -33,6 +34,7 @@ use function str_ends_with;
 use function str_starts_with;
 use function strlen;
 use function strpbrk;
+use function strtolower;
 use function substr;
 use function ucfirst;
 use const PREG_SET_ORDER;
@@ -74,6 +76,14 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      * @var array<class-string, array<string, true>>
      */
     private array $serviceMethods = [];
+
+    /**
+     * Methods called by the Nette DI container on services of a type, collected from NEON `@App\Foo::method` statements
+     * and from the setup of decorators. The key is the lowercase method name.
+     *
+     * @var array<string, array<string, true>>
+     */
+    private array $typedServiceMethods = [];
 
     /**
      * @param list<string> $containerNeonPaths Paths to NEON files describing the DI container services
@@ -134,6 +144,13 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
         if (isset($this->serviceMethods[$className][$methodName])) {
             return VirtualUsageData::withNote('Called on a service by Nette DI container');
+        }
+
+        // The service of the type can be registered outside the configured files (by an extension), so every class of the type counts
+        foreach (array_keys($this->typedServiceMethods[strtolower($methodName)] ?? []) as $type) {
+            if ($reflection->is($type)) {
+                return VirtualUsageData::withNote('Called on a service by Nette DI container');
+            }
         }
 
         return null;
@@ -386,6 +403,10 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 ? $this->getFactoryProductClasses($this->reflectionProvider->getClass($factory))
                 : [];
 
+            foreach ($classes as $class) {
+                $this->typedServiceMethods[strtolower($method)][$class] = true;
+            }
+
         } elseif (!str_contains($service, '\\')) {
             $classes = $namedServiceClasses[$service] ?? [];
 
@@ -393,9 +414,10 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             /** @var class-string $type */
             $type = ltrim($service, '\\');
 
-            // The method is called on the type, the service implementing it can also be registered outside the configured files
+            $this->typedServiceMethods[strtolower($method)][$type] = true;
             $classes = [$type];
 
+            // A registered service can inherit the method from a parent that is not of the type, shouldMarkMethodAsUsed() does not match such a parent
             foreach ($serviceClasses as $serviceClass) {
                 if ($this->reflectionProvider->hasClass($serviceClass) && $this->reflectionProvider->getClass($serviceClass)->is($type)) {
                     $classes[] = $serviceClass;

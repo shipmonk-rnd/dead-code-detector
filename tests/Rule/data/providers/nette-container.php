@@ -187,9 +187,21 @@ class TypedServiceImplementation implements TypedService
     public function createViaType(): void {}
 }
 
-class NotRegisteredTypedServiceImplementation implements TypedService
+class NotRegisteredTypedServiceImplementation implements TypedService // not in the configured files, an extension can register it
 {
-    public function createViaType(): void {} // error: Unused NetteContainerProvider\NotRegisteredTypedServiceImplementation::createViaType
+    public function createViaType(): void {}
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\NotRegisteredTypedServiceImplementation::notCalled
+}
+
+class TypedServiceMethodParent // not of the type TypedService
+{
+    public function createViaType(): void {}
+}
+
+class TypedServiceImplementationWithInheritedMethod extends TypedServiceMethodParent implements TypedService
+{
+    public function __construct() {}
 }
 
 class TypedServiceOutsideConfig
@@ -314,4 +326,16 @@ class GeneratedFactoryWithoutCreateProduct // the product is the return type of 
     public function setFoo(): void {}
 
     public function notSetUp(): void {} // error: Unused NetteContainerProvider\GeneratedFactoryWithoutCreateProduct::notSetUp
+}
+
+interface DecoratedInterface
+{
+    public function setDecorated(): void;
+}
+
+class DecoratedOutsideConfig implements DecoratedInterface // not in the configured files, an extension can register it
+{
+    public function setDecorated(): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\DecoratedOutsideConfig::notSetUp
 }
