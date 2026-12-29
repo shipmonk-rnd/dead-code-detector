@@ -69,6 +69,8 @@ jobs:
                     HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
                     HEAD_REF: ${{ github.head_ref }}
                 run: |
+                    # the GitHub API needs two requests for each branch and tag of a vcs repository; a git clone needs none and does not use the API rate limit
+                    composer config use-github-api false
                     composer config repositories.pr vcs "https://github.com/$HEAD_REPO"
                     # phpstan/phpstan:* overrides projects pinning older PHPStan than DCD requires; only DCD errors are checked
                     composer require --dev "shipmonk/dead-code-detector:dev-$HEAD_REF" "phpstan/phpstan:*" --with-all-dependencies --minimal-changes
