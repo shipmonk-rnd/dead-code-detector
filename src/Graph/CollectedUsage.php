@@ -19,6 +19,7 @@ final class CollectedUsage
     public function __construct(
         private readonly ClassMemberUsage $usage,
         private readonly ?string $excludedBy,
+        private readonly bool $externalAccess = false,
     )
     {
     }
@@ -31,6 +32,16 @@ final class CollectedUsage
     public function isExcluded(): bool
     {
         return $this->excludedBy !== null;
+    }
+
+    /**
+     * True when PHP does not check the member visibility in the scope of the usage origin.
+     * Examples: a call made by a framework, a callable array, json_encode() of an object.
+     * Such member must stay public.
+     */
+    public function isExternalAccess(): bool
+    {
+        return $this->externalAccess;
     }
 
     public function getExcludedBy(): string
@@ -47,6 +58,7 @@ final class CollectedUsage
         return new self(
             $this->usage->concretizeMixedClassNameUsage($className),
             $this->excludedBy,
+            $this->externalAccess,
         );
     }
 
@@ -82,6 +94,10 @@ final class CollectedUsage
             $memberRef instanceof ClassConstantRef ? $this->serializeTrinary($memberRef->isEnumCase()) : null,
         ];
 
+        if ($this->externalAccess) {
+            $data[] = true; // the common value (false) is left out to keep the cache small
+        }
+
         try {
             return json_encode($data, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
@@ -95,7 +111,7 @@ final class CollectedUsage
     ): self
     {
         try {
-            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null} $result */
+            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null, 16?: bool} $result */
             $result = json_decode($data, associative: true, depth: 2, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new LogicException(
@@ -123,6 +139,7 @@ final class CollectedUsage
             $possibleDescendant,
             $isEnumCase,
         ] = $result;
+        $externalAccess = $result[16] ?? false;
 
         try {
             $origin = new UsageOrigin(
@@ -161,7 +178,7 @@ final class CollectedUsage
             throw new LogicException('Deserialization failure: ' . $e->getMessage(), 0, $e);
         }
 
-        return new self($usage, $excludedBy);
+        return new self($usage, $excludedBy, $externalAccess);
     }
 
     private function serializeTrinary(TrinaryLogic $isEnumCaseFetch): int

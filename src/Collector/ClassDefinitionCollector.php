@@ -3,6 +3,7 @@
 namespace ShipMonk\PHPStan\DeadCode\Collector;
 
 use LogicException;
+use PhpParser\Modifiers;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Variable;
@@ -33,8 +34,8 @@ use function is_string;
  *       kind: value-of<ClassLikeKind>,
  *       name: string,
  *       cases: array<string, array{line: int}>,
- *       constants: array<string, array{line: int}>,
- *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
+ *       constants: array<string, array{line: int, visibility: int-mask-of<Visibility::*>}>,
+ *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, visibility: int-mask-of<Visibility::*>, asymmetric: bool}>,
  *       methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
  *       parents: array<string, null>,
  *       traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
@@ -61,8 +62,8 @@ final class ClassDefinitionCollector implements Collector
      *      kind: value-of<ClassLikeKind>,
      *      name: string,
      *      cases: array<string, array{line: int}>,
-     *      constants: array<string, array{line: int}>,
-     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
+     *      constants: array<string, array{line: int, visibility: int-mask-of<Visibility::*>}>,
+     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, visibility: int-mask-of<Visibility::*>, asymmetric: bool}>,
      *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
      *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
@@ -104,6 +105,8 @@ final class ClassDefinitionCollector implements Collector
                             'default' => $param->default !== null,
                             'virtual' => $this->isVirtualProperty($param->var->name, $param->hooks),
                             'setHook' => $this->hasSetHook($param->hooks),
+                            'visibility' => $param->flags & Modifiers::VISIBILITY_MASK,
+                            'asymmetric' => ($param->flags & Modifiers::VISIBILITY_SET_MASK) !== 0,
                         ];
                     }
                 }
@@ -114,6 +117,7 @@ final class ClassDefinitionCollector implements Collector
             foreach ($constant->consts as $const) {
                 $constants[$const->name->toString()] = [
                     'line' => $const->getStartLine(),
+                    'visibility' => $constant->flags & Modifiers::VISIBILITY_MASK,
                 ];
             }
         }
@@ -132,6 +136,8 @@ final class ClassDefinitionCollector implements Collector
                     'default' => $prop->default !== null,
                     'virtual' => $this->isVirtualProperty($propertyName, $property->hooks),
                     'setHook' => $this->hasSetHook($property->hooks),
+                    'visibility' => $property->flags & Modifiers::VISIBILITY_MASK,
+                    'asymmetric' => ($property->flags & Modifiers::VISIBILITY_SET_MASK) !== 0,
                 ];
             }
         }

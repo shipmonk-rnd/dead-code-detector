@@ -203,6 +203,7 @@ final class MethodCallCollector implements Collector
                             ),
                             $array,
                             $scope,
+                            externalAccess: true, // PHP checks the visibility in the scope that invokes the callable
                         );
                     }
                 }
@@ -222,6 +223,7 @@ final class MethodCallCollector implements Collector
             ),
             $node,
             $scope,
+            externalAccess: true, // the engine creates the attribute instance
         );
     }
 
@@ -347,6 +349,7 @@ final class MethodCallCollector implements Collector
         ClassMethodUsage $usage,
         Node $node,
         Scope $scope,
+        bool $externalAccess = false,
     ): void
     {
         $excluderName = null;
@@ -358,7 +361,7 @@ final class MethodCallCollector implements Collector
             }
         }
 
-        $this->usages[] = new CollectedUsage($usage, $excluderName);
+        $this->usages[] = new CollectedUsage($usage, $excluderName, $externalAccess);
     }
 
 }

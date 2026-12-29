@@ -132,7 +132,7 @@ final class ProvidedUsagesCollector implements Collector
             }
         }
 
-        return new CollectedUsage($usage, $excluderName);
+        return new CollectedUsage($usage, $excluderName, externalAccess: true);
     }
 
 }

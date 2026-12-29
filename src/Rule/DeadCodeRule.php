@@ -34,6 +34,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
+use ShipMonk\PHPStan\DeadCode\Visibility\UselessVisibilityAnalyser;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
@@ -88,8 +89,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      *      name: string,
      *      file: string,
      *      cases: array<string, array{line: int}>,
-     *      constants: array<string, array{line: int}>,
-     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
+     *      constants: array<string, array{line: int, visibility: int-mask-of<Visibility::*>}>,
+     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, visibility: int-mask-of<Visibility::*>, asymmetric: bool}>,
      *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
      *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
@@ -131,10 +132,25 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      */
     private array $usageGraph = [];
 
+    /**
+     * memberKey => the widest access level of all usages (public when a usage comes from an unrelated class)
+     *
+     * @var array<string, Visibility::*>
+     */
+    private array $widestAccess = [];
+
+    /**
+     * cacheKey => [memberKey => [class that holds the member => true when a descendant of that class can reach the member]]
+     *
+     * @var array<string, array<string, array<string, bool>>>
+     */
+    private array $memberHoldersCache = [];
+
     public function __construct(
         private readonly DebugUsagePrinter $debugUsagePrinter,
         UsageCacheStorage $usageCacheStorage,
         private readonly ClassHierarchy $classHierarchy,
+        private readonly UselessVisibilityAnalyser $uselessVisibilityAnalyser,
         private readonly bool $detectDeadMethods,
         private readonly bool $detectDeadConstants,
         private readonly bool $detectDeadEnumCases,
@@ -263,6 +279,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
+        $this->widestAccess = [];
+        $this->memberHoldersCache = [];
 
         return $errors;
     }
@@ -342,8 +360,13 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $excludedMemberUsages = [];
         $previousOrigin = null;
         $alternativeOriginKeys = [];
+        $trackAccess = $this->uselessVisibilityAnalyser->isEnabled();
 
         foreach ($knownCollectedUsages as $collectedUsage) {
+            if ($trackAccess) {
+                $this->recordAccess($collectedUsage); // also for excluded usages, those still need the visibility
+            }
+
             if ($collectedUsage->isExcluded()) {
                 $excludedMemberUsages[] = $collectedUsage;
                 continue;
@@ -430,7 +453,131 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $errors[] = $this->buildError($deadGroup);
         }
 
+        if ($trackAccess) {
+            $errors = [
+                ...$errors,
+                ...$this->uselessVisibilityAnalyser->analyse($this->typeDefinitions, $this->traitMembers, $this->widestAccess, $this->blackMembers),
+            ];
+        }
+
         return $errors;
+    }
+
+    private function recordAccess(CollectedUsage $collectedUsage): void
+    {
+        $memberUsage = $collectedUsage->getUsage();
+        $originClass = $collectedUsage->isExternalAccess()
+            ? null
+            : $memberUsage->getOrigin()->getClassName();
+
+        foreach ($this->getMemberHolders($memberUsage->getMemberRef(), $memberUsage->getAccessType()) as $memberKey => $holders) {
+            $widest = $this->widestAccess[$memberKey] ?? null;
+
+            if ($widest === Visibility::PUBLIC) {
+                continue;
+            }
+
+            foreach ($holders as $holder => $inherited) {
+                $access = $this->getAccessLevel($originClass, $holder);
+
+                if ($inherited && $access === Visibility::PRIVATE && $memberUsage->getMemberType() === MemberType::CONSTANT) {
+                    $access = Visibility::PROTECTED; // a descendant does not inherit a private constant, so static::X fails there
+                }
+
+                if ($widest === null || $access < $widest) {
+                    $widest = $access;
+                }
+            }
+
+            if ($widest !== null) {
+                $this->widestAccess[$memberKey] = $widest;
+            }
+        }
+    }
+
+    /**
+     * The visibility that the member needs, so that code in the origin class can access it in the holder class.
+     *
+     * @return Visibility::*
+     */
+    private function getAccessLevel(
+        ?string $originClass,
+        string $holder,
+    ): int
+    {
+        if ($originClass === null || $this->isAnonymousClass($originClass)) {
+            return Visibility::PUBLIC;
+        }
+
+        if ($originClass === $holder) {
+            return Visibility::PRIVATE;
+        }
+
+        if (
+            array_key_exists($holder, $this->typeDefinitions[$originClass]['parents'] ?? [])
+            || array_key_exists($originClass, $this->typeDefinitions[$holder]['parents'] ?? [])
+        ) {
+            return Visibility::PROTECTED;
+        }
+
+        return Visibility::PUBLIC;
+    }
+
+    /**
+     * Like getAlternativeMemberKeys(), but keeps the class where the lookup found each member.
+     * That class differs from the declaring one for trait members: it is the class that uses the trait.
+     *
+     * @param ClassMemberRef<?string, ?string> $member
+     * @return array<string, array<string, bool>> memberKey => [holder => true when a descendant of the holder can reach the member]
+     */
+    private function getMemberHolders(
+        ClassMemberRef $member,
+        AccessType $accessType,
+    ): array
+    {
+        if (!$member->hasKnownClass()) {
+            throw new LogicException('Those were eliminated above, should never happen');
+        }
+
+        $cacheKey = $this->buildCacheKey($member, $accessType);
+
+        if (isset($this->memberHoldersCache[$cacheKey])) {
+            return $this->memberHoldersCache[$cacheKey];
+        }
+
+        $classNames = [
+            $member->getClassName(),
+            ...($member->isPossibleDescendant() ? $this->classHierarchy->getClassDescendants($member->getClassName()) : []),
+        ];
+        $memberName = $member->getMemberName();
+
+        $result = [];
+
+        foreach ($classNames as $className) {
+            $foundMemberNames = [];
+
+            foreach ([$className, ...$this->getAncestorNames($className)] as $holder) {
+                if ($memberName !== null) {
+                    $definerKeys = $this->findDefinerKeys($member->withKnownNames($holder, $memberName), $accessType, includeParentLookup: false);
+
+                    foreach ($definerKeys as $definerKey) {
+                        $result[$definerKey][$holder] = ($result[$definerKey][$holder] ?? false) || $holder !== $className;
+                    }
+
+                    if ($definerKeys !== []) {
+                        break; // the first definer takes the usage
+                    }
+                } else {
+                    foreach ($this->getPossibleDefinerKeys($member->withKnownClass($holder), $accessType, includeParentLookup: false, foundMemberNames: $foundMemberNames) as $definerKey) {
+                        $result[$definerKey][$holder] = ($result[$definerKey][$holder] ?? false) || $holder !== $className;
+                    }
+                }
+            }
+        }
+
+        $this->memberHoldersCache[$cacheKey] = $result;
+
+        return $result;
     }
 
     /**

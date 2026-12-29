@@ -77,6 +77,7 @@ use ShipMonk\PHPStan\DeadCode\Provider\TwigUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\VendorUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\VirtualUsageData;
 use ShipMonk\PHPStan\DeadCode\Transformer\FileSystem;
+use ShipMonk\PHPStan\DeadCode\Visibility\UselessVisibilityAnalyser;
 use ShipMonk\PHPStanDev\RuleTestCase as ShipMonkRuleTestCase;
 use Throwable;
 use Traversable;
@@ -150,7 +151,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                     ['enabled' => false, 'deduplicateAcrossViews' => false],
                 ),
                 $this->getUsageCacheStorage(),
-                new ClassHierarchy(),
+                $classHierarchy = new ClassHierarchy(),
+                new UselessVisibilityAnalyser($classHierarchy, self::createReflectionProvider(), false, false, false),
                 $this->detectDeadMethods,
                 $this->detectDeadConstants,
                 $this->detectDeadEnumCases,

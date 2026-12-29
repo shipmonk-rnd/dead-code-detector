@@ -221,6 +221,7 @@ final class PropertyAccessCollector implements Collector
         ClassPropertyUsage $usage,
         Node $node,
         Scope $scope,
+        bool $externalAccess = false,
     ): void
     {
         $excluderName = null;
@@ -232,7 +233,7 @@ final class PropertyAccessCollector implements Collector
             }
         }
 
-        $this->usages[] = new CollectedUsage($usage, $excluderName);
+        $this->usages[] = new CollectedUsage($usage, $excluderName, $externalAccess);
     }
 
     /**
@@ -502,6 +503,7 @@ final class PropertyAccessCollector implements Collector
                 ),
                 $node,
                 $scope,
+                externalAccess: true, // the result depends on the property visibility
             );
         }
     }
@@ -557,6 +559,7 @@ final class PropertyAccessCollector implements Collector
             ),
             $node,
             $scope,
+            externalAccess: true, // the result depends on the property visibility
         );
 
         foreach ($classReflection->getNativeReflection()->getProperties() as $property) {
@@ -631,6 +634,7 @@ final class PropertyAccessCollector implements Collector
             ),
             $node,
             $scope,
+            externalAccess: true, // the result depends on the property visibility
         );
 
         foreach ($classReflection->getNativeReflection()->getProperties() as $property) {
