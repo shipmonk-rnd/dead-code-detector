@@ -118,7 +118,8 @@ final class NetteUsageProviderTest extends PHPStanTestCase
         yield 'service factory without type' => ["services:\n\tfoo: @other::make()", ['foo' => ['other::make()']]];
         yield 'static factory without type' => ["services:\n\tfoo:\n\t\tcreate: Foo\\Bar::create", ['foo' => ['\\Foo\\Bar::create()']]];
         yield 'array callable without type' => ["services:\n\tfoo: [Foo\\Bar, create]", ['foo' => ['\\Foo\\Bar::create()']]];
-        yield 'unresolvable class is skipped' => ["services:\n\tfoo: @other", ['foo' => []]];
+        yield 'alias' => ["services:\n\tfoo: @other", ['foo' => ['@other']]];
+        yield 'unresolvable class is skipped' => ["services:\n\tfoo: %foo%", ['foo' => []]];
         yield 'no services block' => ['parameters:', []];
     }
 

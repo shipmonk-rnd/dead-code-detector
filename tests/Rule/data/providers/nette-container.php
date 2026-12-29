@@ -356,6 +356,11 @@ class ProductsFactory
         return new AnonymousFactoryProduct();
     }
 
+    public function createNullable(): ?NullableProduct
+    {
+        return new NullableProduct();
+    }
+
     public function createInterface(): ProductInterface
     {
         return new ProductImplementation();
@@ -418,4 +423,40 @@ class ReplacingService
     public function setFoo(): void {}
 
     public function create(): void {}
+}
+
+interface FactorySetUpInOtherFile
+{
+    public function create(): ProductSetUpInOtherFile; // error: Unused NetteContainerProvider\FactorySetUpInOtherFile::create
+}
+
+class ProductSetUpInOtherFile
+{
+    public function setFoo(): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\ProductSetUpInOtherFile::notSetUp
+}
+
+interface DecoratedFactory
+{
+    public function create(): DecoratedFactoryProduct; // error: Unused NetteContainerProvider\DecoratedFactory::create
+}
+
+class DecoratedFactoryProduct
+{
+    public function setFoo(): void {}
+}
+
+class AliasedService
+{
+    public function setFoo(): void {}
+
+    public function create(): void {}
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\AliasedService::notCalled
+}
+
+class NullableProduct
+{
+    public function setFoo(): void {}
 }

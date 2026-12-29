@@ -118,8 +118,25 @@ services:
         imported: true
     replacedInOtherFile: NetteContainerProvider\ReplacedService
     viaReplacedInOtherFile: @replacedInOtherFile::create()
+    factorySetUpInOtherFile: NetteContainerProvider\FactorySetUpInOtherFile
+    aliased: NetteContainerProvider\AliasedService
+    alias: @aliased
+    viaAlias: @alias::create()
+    -
+        create: @aliased
+        setup:
+            - setFoo
+    aliasCycle: @aliasCycle
+    viaAliasCycle: @aliasCycle::create()
+    fromNullableFactory:
+        create: @productsFactory::createNullable()
+        setup:
+            - setFoo
 
 decorator:
+    NetteContainerProvider\DecoratedFactory:
+        setup:
+            - setFoo
     NetteContainerProvider\DecoratedService:
         setup:
             - setDecorated

@@ -2,6 +2,9 @@ services:
     definedInOtherFile:
         create: NetteContainerProvider\DefinedInOtherFile
     viaServiceDefinedInOtherFile: @definedInOtherFile::create()
+    factorySetUpInOtherFile:
+        setup:
+            - setFoo
     removedInOtherFile!: false
     replacedInOtherFile!:
         create: NetteContainerProvider\ReplacingService
