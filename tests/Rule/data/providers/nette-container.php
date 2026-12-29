@@ -285,3 +285,33 @@ class AlteredByType // registered by an extension, the `@NetteContainerProvider\
 
     public function notSetUp(): void {} // error: Unused NetteContainerProvider\AlteredByType::notSetUp
 }
+
+interface GeneratedFactoryWithSetup
+{
+    public function create(): GeneratedFactoryWithSetupProduct;
+}
+
+class GeneratedFactoryWithSetupProduct
+{
+    public function __construct() {}
+
+    public function setFoo(int $foo): void {}
+
+    public function setBar(): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\GeneratedFactoryWithSetupProduct::notSetUp
+}
+
+interface GeneratedFactoryWithoutCreate
+{
+    public function create(): GeneratedFactoryWithoutCreateProduct;
+}
+
+class GeneratedFactoryWithoutCreateProduct // the product is the return type of GeneratedFactoryWithoutCreate::create()
+{
+    public function __construct() {}
+
+    public function setFoo(): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\GeneratedFactoryWithoutCreateProduct::notSetUp
+}

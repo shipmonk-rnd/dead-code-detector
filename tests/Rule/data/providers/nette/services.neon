@@ -74,6 +74,18 @@ services:
         type: NetteContainerProvider\DefinedInFirstFile
     removedInOtherFile: NetteContainerProvider\RemovedInOtherFile
     viaServiceRemovedInOtherFile: @removedInOtherFile::create()
+    generatedFactoryWithSetup:
+        implement: NetteContainerProvider\GeneratedFactoryWithSetup
+        create: NetteContainerProvider\GeneratedFactoryWithSetupProduct
+        setup:
+            - setFoo(1)
+            - @self::setBar
+    viaGeneratedFactoryWithSetupMethod: @generatedFactoryWithSetup::create()
+    -
+        implement: NetteContainerProvider\GeneratedFactoryWithoutCreate
+        setup:
+            - setFoo
+    viaGeneratedFactoryWithoutCreateMethod: @NetteContainerProvider\GeneratedFactoryWithoutCreate::create()
     @NetteContainerProvider\AlteredByType:
         setup:
             - setFoo

@@ -31,6 +31,7 @@ use function sprintf;
 use function str_contains;
 use function str_ends_with;
 use function str_starts_with;
+use function strlen;
 use function strpbrk;
 use function substr;
 use function ucfirst;
@@ -38,6 +39,11 @@ use const PREG_SET_ORDER;
 
 final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implements ActivatableUsageProvider
 {
+
+    /**
+     * Suffix of a reference to the product of a generated factory: `\App\FooFactory::create()`
+     */
+    private const FACTORY_PRODUCT_SUFFIX = '::create()';
 
     private readonly ReflectionProvider $reflectionProvider;
 
@@ -362,6 +368,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     /**
      * Resolves the service of a `@service::method` statement: `@name` references a named service,
      * `@App\Foo` (a reference containing a backslash) references the autowired service of that type.
+     * `\App\FooFactory::create()` references the product of the generated factory, see resolveFactoryProductReferences().
      *
      * @param list<class-string> $serviceClasses
      * @param array<string, list<class-string>> $namedServiceClasses
@@ -373,7 +380,13 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         array $namedServiceClasses,
     ): void
     {
-        if (!str_contains($service, '\\')) {
+        if (str_ends_with($service, self::FACTORY_PRODUCT_SUFFIX)) {
+            $factory = substr(ltrim($service, '\\'), 0, -strlen(self::FACTORY_PRODUCT_SUFFIX));
+            $classes = $this->reflectionProvider->hasClass($factory)
+                ? $this->getFactoryProductClasses($this->reflectionProvider->getClass($factory))
+                : [];
+
+        } elseif (!str_contains($service, '\\')) {
             $classes = $namedServiceClasses[$service] ?? [];
 
         } else {
@@ -413,6 +426,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      * A service creator and a setup item can also be a callable without parentheses (`App\Registry::create`,
      * `[App\Registry, create]`, `@registry::create`, `[@registry, create]`), Nette DI wraps it into the same statement.
      * A setup item `method(...)`, `method` or `@self::method(...)` calls the method of the set up service.
+     * The setup of a generated factory (`implement`) runs on the product of the factory.
      *
      * The `parameters` section is skipped, statements there are evaluated only when the parameter is used.
      *
@@ -443,7 +457,9 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
             self::collectCallable($service['create'] ?? $service['factory'] ?? null, $result, []);
 
-            if (is_string($name)) {
+            if (isset($service['implement'])) {
+                $selfReferences = self::resolveFactoryProductReferences($service);
+            } elseif (is_string($name)) {
                 $keyType = self::extractServiceKeyType($name);
                 $selfReferences = [$keyType === null ? self::normalizeServiceName($name) : '\\' . $keyType];
             } else {
@@ -667,6 +683,28 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     }
 
     /**
+     * References to the product of a generated factory. Nette DI adds the setup of the factory to the product,
+     * see ServicesExtension::updateFactoryDefinition(). Without a product class in the definition,
+     * the product is the return type of the `create()` method of the interface.
+     *
+     * @param array<mixed> $definition
+     * @return list<string>
+     */
+    private static function resolveFactoryProductReferences(array $definition): array
+    {
+        foreach (['create', 'factory', 'type', 'class', 'implement'] as $key) {
+            $value = $definition[$key] ?? null;
+            $class = is_string($value) || $value instanceof Entity ? self::resolveServiceClass($value) : null;
+
+            if ($class !== null) {
+                return ['\\' . $class . ($key === 'implement' ? self::FACTORY_PRODUCT_SUFFIX : '')];
+            }
+        }
+
+        return [];
+    }
+
+    /**
      * The `!` suffix only prevents merging with the definition from a previous file, see NeonAdapter::process()
      */
     private static function normalizeServiceName(string $name): string
@@ -704,19 +742,31 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         // Automatically generated factory interfaces: Nette DI generates a class implementing
         // the interface whose create() returns `new ReturnType(...)`. That return type's
         // constructor also needs to be marked as used - there is no statically visible `new`.
-        if (!$classReflection->isInterface() || !$classReflection->hasNativeMethod('create')) {
-            return;
-        }
-
-        $createMethod = $classReflection->getNativeMethod('create');
-
-        foreach ($createMethod->getVariants() as $variant) {
-            foreach ($variant->getReturnType()->getObjectClassNames() as $returnedClass) {
-                if ($this->reflectionProvider->hasClass($returnedClass)) {
-                    $this->markConstructorDeclaringClass($this->reflectionProvider->getClass($returnedClass));
-                }
+        foreach ($this->getFactoryProductClasses($classReflection) as $productClass) {
+            if ($this->reflectionProvider->hasClass($productClass)) {
+                $this->markConstructorDeclaringClass($this->reflectionProvider->getClass($productClass));
             }
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getFactoryProductClasses(ClassReflection $factory): array
+    {
+        if (!$factory->isInterface() || !$factory->hasNativeMethod('create')) {
+            return [];
+        }
+
+        $productClasses = [];
+
+        foreach ($factory->getNativeMethod('create')->getVariants() as $variant) {
+            foreach ($variant->getReturnType()->getObjectClassNames() as $returnedClass) {
+                $productClasses[] = $returnedClass;
+            }
+        }
+
+        return $productClasses;
     }
 
     /**
