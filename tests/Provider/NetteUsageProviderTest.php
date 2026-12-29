@@ -107,15 +107,18 @@ final class NetteUsageProviderTest extends PHPStanTestCase
         yield 'dotted name' => ["services:\n\tfoo.bar: Foo\\Bar", ['foo.bar' => ['Foo\\Bar']]];
         yield 'name without merging' => ["services:\n\tfoo!: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
         yield 'type and create' => ["services:\n\tfoo:\n\t\ttype: Foo\\Base\n\t\tcreate: Foo\\Bar", ['foo' => ['Foo\\Base', 'Foo\\Bar']]];
-        yield 'type with factory' => ["services:\n\tfoo:\n\t\tcreate: @other::make()\n\t\ttype: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
-        yield 'class with factory' => ["services:\n\tfoo:\n\t\tfactory: Foo\\Bar::create\n\t\tclass: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
+        yield 'type with factory' => ["services:\n\tfoo:\n\t\tcreate: @other::make()\n\t\ttype: Foo\\Bar", ['foo' => ['\\Foo\\Bar']]];
+        yield 'class with factory' => ["services:\n\tfoo:\n\t\tfactory: Foo\\Bar::create\n\t\tclass: Foo\\Bar", ['foo' => ['\\Foo\\Bar']]];
         yield 'implement wins over create' => ["services:\n\tfoo:\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Bar", ['foo' => ['Foo\\BarFactory']]];
-        yield 'imported service' => ["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\timported: true", ['foo' => ['Foo\\Bar']]];
+        yield 'imported service' => ["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\timported: true", ['foo' => ['\\Foo\\Bar']]];
         yield 'removed service' => ["services:\n\tfoo: false", ['foo' => null]];
         yield 'definition without class' => ["services:\n\tfoo:\n\t\tsetup:\n\t\t\t- setFoo", ['foo' => []]];
         yield 'key altering a service by type is skipped' => ["services:\n\t@Foo\\Bar:\n\t\tsetup:\n\t\t\t- setFoo", []];
         yield 'anonymous entries are skipped' => ["services:\n\t- Foo\\Bar", []];
-        yield 'unresolvable class is skipped' => ["services:\n\tfoo: @other::make()", ['foo' => []]];
+        yield 'service factory without type' => ["services:\n\tfoo: @other::make()", ['foo' => ['other::make()']]];
+        yield 'static factory without type' => ["services:\n\tfoo:\n\t\tcreate: Foo\\Bar::create", ['foo' => ['\\Foo\\Bar::create()']]];
+        yield 'array callable without type' => ["services:\n\tfoo: [Foo\\Bar, create]", ['foo' => ['\\Foo\\Bar::create()']]];
+        yield 'unresolvable class is skipped' => ["services:\n\tfoo: @other", ['foo' => []]];
         yield 'no services block' => ['parameters:', []];
     }
 
@@ -161,6 +164,7 @@ final class NetteUsageProviderTest extends PHPStanTestCase
         yield 'service name with dash' => ["services:\n\t- @my-service::make()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['my-service', 'make']]]];
         yield 'self setup' => ["services:\n\tname!:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- setFoo(1)\n\t\t\t- @self::setBar\n\t\t\t- setBaz: [1]\n\t\t\t- \$property: 1\n\t\t\t- Foo\\Baz()", ['classes' => ['Foo\\Baz'], 'staticMethods' => [], 'serviceMethods' => [['name', 'setFoo'], ['name', 'setBar'], ['name', 'setBaz']]]];
         yield 'self setup of anonymous service' => ["services:\n\t-\n\t\tcreate: Foo\\Bar\n\t\tsetup:\n\t\t\t- setFoo", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo']]]];
+        yield 'self setup of anonymous service from factory' => ["services:\n\t-\n\t\tcreate: @other::make()\n\t\tsetup:\n\t\t\t- setFoo", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['other::make()', 'setFoo'], ['other', 'make']]]];
         yield 'self setup of service altered by type' => ["services:\n\t@Foo\\Bar:\n\t\tsetup:\n\t\t\t- setFoo\n\t\t\t- @self::setBar", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo'], ['\\Foo\\Bar', 'setBar']]]];
         yield 'self setup of service altered by type without merging' => ["services:\n\t@Foo\\Bar!:\n\t\tsetup:\n\t\t\t- setFoo", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo']]]];
         yield 'self setup of generated factory' => ["services:\n\tname:\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Bar\n\t\tsetup:\n\t\t\t- setFoo\n\t\t\t- @self::setBar", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo'], ['\\Foo\\Bar', 'setBar']]]];

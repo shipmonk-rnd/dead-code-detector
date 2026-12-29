@@ -32,7 +32,6 @@ use function sprintf;
 use function str_contains;
 use function str_ends_with;
 use function str_starts_with;
-use function strlen;
 use function strpbrk;
 use function strtolower;
 use function substr;
@@ -41,11 +40,6 @@ use const PREG_SET_ORDER;
 
 final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implements ActivatableUsageProvider
 {
-
-    /**
-     * Suffix of a reference to the product of a generated factory: `\App\FooFactory::create()`
-     */
-    private const FACTORY_PRODUCT_SUFFIX = '::create()';
 
     private readonly ReflectionProvider $reflectionProvider;
 
@@ -302,7 +296,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     /**
      * Extracts the classes of services named in a NEON `services:` block, so `@name` references can be resolved.
      *
-     * @return array<string, list<class-string>|null> null when the service is removed by `name: false`
+     * @return array<string, list<string>|null> See resolveServiceTypes(), null when the service is removed by `name: false`
      */
     public static function findNamedServiceClassesInNeon(string $neonContent): array
     {
@@ -325,7 +319,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
     /**
      * @param list<class-string> $serviceClasses
-     * @param array<string, list<class-string>> $namedServiceClasses
+     * @param array<string, list<string>> $namedServiceClasses
      * @param list<array{string, string}> $serviceMethodCalls
      */
     private function loadServicesFromNeon(
@@ -383,12 +377,10 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     }
 
     /**
-     * Resolves the service of a `@service::method` statement: `@name` references a named service,
-     * `@App\Foo` (a reference containing a backslash) references the autowired service of that type.
-     * `\App\FooFactory::create()` references the product of the generated factory, see resolveFactoryProductReferences().
+     * Marks the method on the service of a `@service::method` statement.
      *
      * @param list<class-string> $serviceClasses
-     * @param array<string, list<class-string>> $namedServiceClasses
+     * @param array<string, list<string>> $namedServiceClasses
      */
     private function markServiceMethod(
         string $service,
@@ -397,46 +389,90 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         array $namedServiceClasses,
     ): void
     {
-        if (str_ends_with($service, self::FACTORY_PRODUCT_SUFFIX)) {
-            $factory = substr(ltrim($service, '\\'), 0, -strlen(self::FACTORY_PRODUCT_SUFFIX));
-            $classes = $this->reflectionProvider->hasClass($factory)
-                ? $this->getFactoryProductClasses($this->reflectionProvider->getClass($factory))
-                : [];
-
-            foreach ($classes as $class) {
-                $this->typedServiceMethods[strtolower($method)][$class] = true;
-            }
-
-        } elseif (!str_contains($service, '\\')) {
-            $classes = $namedServiceClasses[$service] ?? [];
-
-        } else {
-            /** @var class-string $type */
-            $type = ltrim($service, '\\');
-
-            $this->typedServiceMethods[strtolower($method)][$type] = true;
+        foreach ($this->resolveServiceReference($service, $namedServiceClasses) as $reference) {
+            $type = ltrim($reference, '\\');
             $classes = [$type];
 
-            // A registered service can inherit the method from a parent that is not of the type, shouldMarkMethodAsUsed() does not match such a parent
-            foreach ($serviceClasses as $serviceClass) {
-                if ($this->reflectionProvider->hasClass($serviceClass) && $this->reflectionProvider->getClass($serviceClass)->is($type)) {
-                    $classes[] = $serviceClass;
+            if ($type !== $reference) {
+                $this->typedServiceMethods[strtolower($method)][$type] = true;
+
+                // A registered service can inherit the method from a parent that is not of the type, shouldMarkMethodAsUsed() does not match such a parent
+                foreach ($serviceClasses as $serviceClass) {
+                    if ($this->reflectionProvider->hasClass($serviceClass) && $this->reflectionProvider->getClass($serviceClass)->is($type)) {
+                        $classes[] = $serviceClass;
+                    }
+                }
+            }
+
+            foreach ($classes as $class) {
+                if (!$this->reflectionProvider->hasClass($class)) {
+                    continue;
+                }
+
+                $classReflection = $this->reflectionProvider->getClass($class);
+
+                if ($classReflection->hasNativeMethod($method)) {
+                    $methodReflection = $classReflection->getNativeMethod($method);
+                    $this->serviceMethods[$methodReflection->getDeclaringClass()->getName()][$methodReflection->getName()] = true;
                 }
             }
         }
+    }
 
-        foreach ($classes as $class) {
-            if (!$this->reflectionProvider->hasClass($class)) {
-                continue;
+    /**
+     * Resolves a reference to a service:
+     * - `name` references a named service
+     * - `App\Foo` (a reference containing a backslash) references the service of that type
+     * - `name::create()` and `\App\Foo::create()` reference the object returned by the method
+     *
+     * @param array<string, list<string>> $namedServiceClasses
+     * @param array<string, true> $visited Services can reference each other in a cycle
+     * @return list<string> Class names, a leading backslash marks a type the service can be a subclass of
+     */
+    private function resolveServiceReference(
+        string $reference,
+        array $namedServiceClasses,
+        array $visited = [],
+    ): array
+    {
+        if (isset($visited[$reference])) {
+            return [];
+        }
+
+        $visited[$reference] = true;
+        $resolved = [];
+
+        if (str_ends_with($reference, '()')) {
+            $parts = explode('::', substr($reference, 0, -2), 2);
+            $service = $parts[0];
+            $method = $parts[1] ?? '';
+
+            foreach ($this->resolveServiceReference($service, $namedServiceClasses, $visited) as $class) {
+                $class = ltrim($class, '\\');
+
+                if ($this->reflectionProvider->hasClass($class)) {
+                    foreach ($this->getReturnedClasses($this->reflectionProvider->getClass($class), $method) as $returnedClass) {
+                        $resolved[] = '\\' . $returnedClass;
+                    }
+                }
             }
 
-            $classReflection = $this->reflectionProvider->getClass($class);
+            return $resolved;
+        }
 
-            if ($classReflection->hasNativeMethod($method)) {
-                $methodReflection = $classReflection->getNativeMethod($method);
-                $this->serviceMethods[$methodReflection->getDeclaringClass()->getName()][$methodReflection->getName()] = true;
+        if (str_contains($reference, '\\')) {
+            return ['\\' . ltrim($reference, '\\')];
+        }
+
+        foreach ($namedServiceClasses[$reference] ?? [] as $class) {
+            if (str_ends_with($class, '()')) {
+                $resolved = [...$resolved, ...$this->resolveServiceReference($class, $namedServiceClasses, $visited)];
+            } else {
+                $resolved[] = $class;
             }
         }
+
+        return $resolved;
     }
 
     /**
@@ -485,7 +521,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 $keyType = self::extractServiceKeyType($name);
                 $selfReferences = [$keyType === null ? self::normalizeServiceName($name) : '\\' . $keyType];
             } else {
-                $selfReferences = array_map(static fn (string $class): string => '\\' . $class, self::resolveServiceTypes($service));
+                $selfReferences = array_map(static fn (string $class): string => str_ends_with($class, '()') ? $class : '\\' . ltrim($class, '\\'), self::resolveServiceTypes($service));
             }
 
             self::collectSetup($service['setup'] ?? null, $selfReferences, $result);
@@ -678,32 +714,67 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      * Classes the service is an instance of. A generated factory or accessor implements the `implement` interface,
      * the `create` class is its product then. An imported service has its `type` too.
      *
-     * @return list<class-string>
+     * The class is known only when the container instantiates it. A service from a factory call and an imported service
+     * can be a subclass of the `type`, a leading backslash marks such a type. Without a `type`, the factory call
+     * is returned, see resolveServiceReference().
+     *
+     * @return list<string>
      */
     private static function resolveServiceTypes(mixed $definition): array
     {
-        if (is_string($definition) || $definition instanceof Entity) {
-            $class = self::resolveServiceClass($definition);
+        if (!is_array($definition) || isset($definition[0], $definition[1])) {
+            $definition = ['create' => $definition];
+        }
+
+        if (isset($definition['implement'])) {
+            $class = self::resolveServiceClass($definition['implement']);
             return $class === null ? [] : [$class];
         }
 
-        if (!is_array($definition) || isset($definition[0], $definition[1])) {
-            return [];
-        }
-
-        $keys = isset($definition['implement']) ? ['implement'] : ['type', 'class', 'create', 'factory'];
+        $creator = $definition['create'] ?? $definition['factory'] ?? null;
+        $creatorClass = is_array($creator) ? null : self::resolveServiceClass($creator);
+        $isImported = ($definition['imported'] ?? null) === true;
+        $typePrefix = $isImported || ($creator !== null && $creatorClass === null) ? '\\' : '';
         $classes = [];
 
-        foreach ($keys as $key) {
+        foreach (['type', 'class'] as $key) {
             $value = $definition[$key] ?? null;
-            $class = is_string($value) || $value instanceof Entity ? self::resolveServiceClass($value) : null;
+            $class = is_array($value) ? null : self::resolveServiceClass($value);
 
             if ($class !== null) {
-                $classes[] = $class;
+                $classes[] = $typePrefix . $class;
             }
         }
 
+        if ($creatorClass !== null) {
+            $classes[] = $creatorClass;
+        }
+
+        if ($classes === []) {
+            $factoryCall = self::resolveFactoryCallReference($creator ?? $definition['class'] ?? null);
+            return $factoryCall === null ? [] : [$factoryCall];
+        }
+
         return $classes;
+    }
+
+    /**
+     * Reference to the object returned by a factory call (`App\Foo::create()`, `@foo::create()`)
+     */
+    private static function resolveFactoryCallReference(mixed $creator): ?string
+    {
+        $calls = ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []];
+        self::collectCallable($creator instanceof Entity ? $creator->value : $creator, $calls, []);
+
+        foreach ($calls['staticMethods'] as [$class, $method]) {
+            return '\\' . $class . '::' . $method . '()';
+        }
+
+        foreach ($calls['serviceMethods'] as [$service, $method]) {
+            return $service . '::' . $method . '()';
+        }
+
+        return null;
     }
 
     /**
@@ -721,7 +792,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             $class = is_string($value) || $value instanceof Entity ? self::resolveServiceClass($value) : null;
 
             if ($class !== null) {
-                return ['\\' . $class . ($key === 'implement' ? self::FACTORY_PRODUCT_SUFFIX : '')];
+                return ['\\' . $class . ($key === 'implement' ? '::create()' : '')];
             }
         }
 
@@ -766,7 +837,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         // Automatically generated factory interfaces: Nette DI generates a class implementing
         // the interface whose create() returns `new ReturnType(...)`. That return type's
         // constructor also needs to be marked as used - there is no statically visible `new`.
-        foreach ($this->getFactoryProductClasses($classReflection) as $productClass) {
+        foreach (($classReflection->isInterface() ? $this->getReturnedClasses($classReflection, 'create') : []) as $productClass) {
             if ($this->reflectionProvider->hasClass($productClass)) {
                 $this->markConstructorDeclaringClass($this->reflectionProvider->getClass($productClass));
             }
@@ -776,21 +847,24 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     /**
      * @return list<string>
      */
-    private function getFactoryProductClasses(ClassReflection $factory): array
+    private function getReturnedClasses(
+        ClassReflection $classReflection,
+        string $method,
+    ): array
     {
-        if (!$factory->isInterface() || !$factory->hasNativeMethod('create')) {
+        if (!$classReflection->hasNativeMethod($method)) {
             return [];
         }
 
-        $productClasses = [];
+        $returnedClasses = [];
 
-        foreach ($factory->getNativeMethod('create')->getVariants() as $variant) {
+        foreach ($classReflection->getNativeMethod($method)->getVariants() as $variant) {
             foreach ($variant->getReturnType()->getObjectClassNames() as $returnedClass) {
-                $productClasses[] = $returnedClass;
+                $returnedClasses[] = $returnedClass;
             }
         }
 
-        return $productClasses;
+        return $returnedClasses;
     }
 
     /**

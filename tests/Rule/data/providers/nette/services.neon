@@ -93,6 +93,25 @@ services:
         setup:
             - setFoo
             - @self::setBar
+    fromStaticFactory:
+        create: NetteContainerProvider\ProductsFactory::createStatic()
+        setup:
+            - setFoo
+    viaFromStaticFactory: @fromStaticFactory::createNext()
+    productsFactory: NetteContainerProvider\ProductsFactory
+    -
+        create: @productsFactory::createAnonymous
+        setup:
+            - setFoo
+    fromChainOfServices: @viaFromStaticFactory::createLast()
+    viaFromChainOfServices: @fromChainOfServices::call()
+    interfaceFromFactory:
+        create: @productsFactory::createInterface()
+        type: NetteContainerProvider\ProductInterface
+        setup:
+            - setFoo
+    cycleA: @cycleB::create()
+    cycleB: @cycleA::create()
     importedWithArgument:
         type: NetteContainerProvider\ImportedWithArgument
         arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]

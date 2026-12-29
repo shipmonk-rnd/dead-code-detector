@@ -343,3 +343,67 @@ class DecoratedOutsideConfig implements DecoratedInterface // not in the configu
 
     public function notSetUp(): void {} // error: Unused NetteContainerProvider\DecoratedOutsideConfig::notSetUp
 }
+
+class ProductsFactory
+{
+    public static function createStatic(): StaticFactoryProduct
+    {
+        return new StaticFactoryProduct();
+    }
+
+    public function createAnonymous(): AnonymousFactoryProduct
+    {
+        return new AnonymousFactoryProduct();
+    }
+
+    public function createInterface(): ProductInterface
+    {
+        return new ProductImplementation();
+    }
+}
+
+class StaticFactoryProduct
+{
+    public function setFoo(): void {}
+
+    public function createNext(): NextProduct
+    {
+        return new NextProduct();
+    }
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\StaticFactoryProduct::notCalled
+}
+
+class NextProduct
+{
+    public function createLast(): LastProduct
+    {
+        return new LastProduct();
+    }
+}
+
+class LastProduct
+{
+    public function call(): void {}
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\LastProduct::notCalled
+}
+
+class AnonymousFactoryProduct
+{
+    public function setFoo(): void {}
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\AnonymousFactoryProduct::notCalled
+}
+
+interface ProductInterface
+{
+    public function setFoo(): void;
+}
+
+class ProductImplementation implements ProductInterface // the container knows only the type ProductInterface
+{
+    public function setFoo(): void {}
+
+    public function notCalled(): void {} // error: Unused NetteContainerProvider\ProductImplementation::notCalled
+}
