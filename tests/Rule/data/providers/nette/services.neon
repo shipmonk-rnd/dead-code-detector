@@ -132,6 +132,7 @@ services:
         create: @productsFactory::createNullable()
         setup:
             - setFoo
+    viaMixedCaseStaticMethod: NetteContainerProvider\StaticFactoryWithoutParentheses::CREATEMIXEDCASE()
 
 decorator:
     NetteContainerProvider\DecoratedFactory:

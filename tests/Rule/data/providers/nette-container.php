@@ -132,6 +132,11 @@ class StaticFactoryWithoutParentheses
         return new self();
     }
 
+    public static function createMixedCase(): self
+    {
+        return new self();
+    }
+
     public static function register(RegisteredWithArgument $service): void {}
 }
 

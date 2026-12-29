@@ -376,8 +376,8 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             $classReflection = $this->reflectionProvider->getClass($class);
 
             if ($classReflection->hasNativeMethod($method)) {
-                $declaringClass = $classReflection->getNativeMethod($method)->getDeclaringClass()->getName();
-                $this->staticFactoryMethods[$declaringClass][$method] = true;
+                $methodReflection = $classReflection->getNativeMethod($method);
+                $this->staticFactoryMethods[$methodReflection->getDeclaringClass()->getName()][$methodReflection->getName()] = true;
             }
         }
 
@@ -559,7 +559,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 continue;
             }
 
-            self::collectCallable($service['create'] ?? $service['factory'] ?? null, $result, []);
+            self::collectCallable($service['create'] ?? $service['factory'] ?? $service['class'] ?? null, $result, []);
 
             if (isset($service['implement'])) {
                 $selfReferences = self::resolveFactoryProductReferences($service);
@@ -615,6 +615,8 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             if ($item instanceof Entity) {
                 if (is_string($item->value)) {
                     self::collectSetupStatement($item->value, true, $selfReferences, $result);
+                } else {
+                    self::collectCallable($item->value, $result, $selfReferences);
                 }
 
                 self::collectStatements($item->attributes, $result, $selfReferences);
@@ -732,7 +734,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     ): void
     {
         if ($value instanceof Entity) {
-            if (is_string($value->value) && !self::collectCallable($value->value, $result, $selfReferences)) {
+            if (!self::collectCallable($value->value, $result, $selfReferences) && is_string($value->value)) {
                 $class = self::extractClassName($value->value);
 
                 if ($class !== null) {
