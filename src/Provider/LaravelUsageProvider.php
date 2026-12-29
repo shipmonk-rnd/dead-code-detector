@@ -234,6 +234,10 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
                 $usages = [...$usages, ...$this->getUsagesFromGateCall($node, $scope)];
             }
 
+            if ($className === 'Illuminate\Support\Facades\Broadcast') {
+                $usages = [...$usages, ...$this->getUsagesFromBroadcastCall($node, $scope)];
+            }
+
             if (str_starts_with($className, 'Facades\\')) {
                 $usages = [...$usages, ...$this->getUsagesFromRealTimeFacadeCall($node, $scope, $className)];
             }
@@ -539,6 +543,37 @@ final class LaravelUsageProvider implements ActivatableUsageProvider
 
         if (CaseInsensitiveName::isOneOf($methodName, ['allows', 'denies', 'check', 'any', 'none', 'authorize'])) {
             $usages = [...$usages, ...$this->getUsagesFromAbilityArgs($node->getArgs(), $scope, $node)];
+        }
+
+        return $usages;
+    }
+
+    /**
+     * @return list<ClassMethodUsage>
+     *
+     * @see \Illuminate\Broadcasting\Broadcasters\Broadcaster::normalizeChannelHandlerToCallable() builds the channel class with the container and calls join()
+     */
+    private function getUsagesFromBroadcastCall(
+        StaticCall $node,
+        Scope $scope,
+    ): array
+    {
+        if (!$node->name instanceof Identifier) {
+            return [];
+        }
+
+        $methodName = $node->name->name;
+        $usages = [];
+
+        if (CaseInsensitiveName::equals($methodName, 'channel')) {
+            foreach ($this->extractClassNamesFromArg($node, $scope, 1) as $className) {
+                foreach (['join', '__construct'] as $method) {
+                    $usages[] = new ClassMethodUsage(
+                        UsageOrigin::createRegular($node, $scope),
+                        new ClassMethodRef(ltrim($className, '\\'), $method, possibleDescendant: false),
+                    );
+                }
+            }
         }
 
         return $usages;
