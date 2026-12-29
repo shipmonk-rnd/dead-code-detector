@@ -276,3 +276,12 @@ class RemovedInOtherFile
 
     public function create(): void {} // error: Unused NetteContainerProvider\RemovedInOtherFile::create
 }
+
+class AlteredByType // registered by an extension, the `@NetteContainerProvider\AlteredByType` key alters it
+{
+    public function setFoo(): void {}
+
+    public function setBar(): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\AlteredByType::notSetUp
+}

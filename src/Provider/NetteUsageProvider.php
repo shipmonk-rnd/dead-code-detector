@@ -292,7 +292,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         $classes = [];
 
         foreach ($decoded['services'] as $name => $entry) {
-            if (is_string($name)) {
+            if (is_string($name) && self::extractServiceKeyType($name) === null) {
                 $classes[self::normalizeServiceName($name)] = $entry === false ? null : self::resolveServiceTypes($entry);
             }
         }
@@ -443,9 +443,12 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
             self::collectCallable($service['create'] ?? $service['factory'] ?? null, $result, []);
 
-            $selfReferences = is_string($name)
-                ? [self::normalizeServiceName($name)]
-                : array_map(static fn (string $class): string => '\\' . $class, self::resolveServiceTypes($service));
+            if (is_string($name)) {
+                $keyType = self::extractServiceKeyType($name);
+                $selfReferences = [$keyType === null ? self::normalizeServiceName($name) : '\\' . $keyType];
+            } else {
+                $selfReferences = array_map(static fn (string $class): string => '\\' . $class, self::resolveServiceTypes($service));
+            }
 
             self::collectSetup($service['setup'] ?? null, $selfReferences, $result);
             unset($service['setup']);
@@ -669,6 +672,19 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     private static function normalizeServiceName(string $name): string
     {
         return str_ends_with($name, '!') ? substr($name, 0, -1) : $name;
+    }
+
+    /**
+     * A key `@App\Foo` is not a service name. It alters the existing service of that type,
+     * which an extension can register. See ServicesExtension::convertKeyToName()
+     *
+     * @return class-string|null
+     */
+    private static function extractServiceKeyType(string $key): ?string
+    {
+        $name = self::normalizeServiceName($key);
+
+        return str_starts_with($name, '@') ? self::extractClassName(substr($name, 1)) : null;
     }
 
     private static function isMethodName(string $name): bool

@@ -74,6 +74,10 @@ services:
         type: NetteContainerProvider\DefinedInFirstFile
     removedInOtherFile: NetteContainerProvider\RemovedInOtherFile
     viaServiceRemovedInOtherFile: @removedInOtherFile::create()
+    @NetteContainerProvider\AlteredByType:
+        setup:
+            - setFoo
+            - @self::setBar
 
 decorator:
     NetteContainerProvider\DecoratedService:
