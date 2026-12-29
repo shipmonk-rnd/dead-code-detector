@@ -255,6 +255,10 @@ class SelfSetup
 
     public function setBaz(int $baz): void {}
 
+    public function getForArgument(): void {}
+
+    public function getForChain(): void {}
+
     public function notSetUp(): void {} // error: Unused NetteContainerProvider\SelfSetup::notSetUp
 }
 

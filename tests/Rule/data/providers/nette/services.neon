@@ -67,6 +67,8 @@ services:
             - setFoo(1)
             - @self::setBar
             - setBaz: [1]
+            - setBar(@self::getForArgument())
+            - @self::getForChain()::init()
     -
         create: NetteContainerProvider\AnonymousSelfSetup
         setup:

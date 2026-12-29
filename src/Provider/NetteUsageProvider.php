@@ -510,7 +510,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         $decoded['services'] = $services;
         $decoded['decorator'] = $decorators;
         unset($decoded['parameters'], $decoded['includes']);
-        self::collectStatements($decoded, $result);
+        self::collectStatements($decoded, $result, []);
 
         return $result;
     }
@@ -535,7 +535,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                     self::collectSetupStatement($item->value, true, $selfReferences, $result);
                 }
 
-                self::collectStatements($item->attributes, $result);
+                self::collectStatements($item->attributes, $result, $selfReferences);
 
             } elseif (is_string($item)) {
                 self::collectSetupStatement($item, false, $selfReferences, $result);
@@ -548,7 +548,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                     self::collectSetupStatement($member, false, $selfReferences, $result);
                 }
 
-                self::collectStatements($item, $result);
+                self::collectStatements($item, $result, $selfReferences);
             }
         }
     }
@@ -641,14 +641,16 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
     /**
      * @param array{classes: list<class-string>, staticMethods: list<array{class-string, string}>, serviceMethods: list<array{string, string}>} $result
+     * @param list<string> $selfReferences References to the service `@self` stands for, empty outside of setup
      */
     private static function collectStatements(
         mixed $value,
         array &$result,
+        array $selfReferences,
     ): void
     {
         if ($value instanceof Entity) {
-            if (is_string($value->value) && !self::collectCallable($value->value, $result, [])) {
+            if (is_string($value->value) && !self::collectCallable($value->value, $result, $selfReferences)) {
                 $class = self::extractClassName($value->value);
 
                 if ($class !== null) {
@@ -656,7 +658,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 }
             }
 
-            self::collectStatements($value->attributes, $result);
+            self::collectStatements($value->attributes, $result, $selfReferences);
             return;
         }
 
@@ -667,7 +669,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             }
 
             foreach ($value as $item) {
-                self::collectStatements($item, $result);
+                self::collectStatements($item, $result, $selfReferences);
             }
         }
     }
