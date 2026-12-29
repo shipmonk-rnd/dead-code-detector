@@ -180,3 +180,68 @@ class DecoratedProduct // the decorator of the factory injects into its product
 {
     public function injectFoo(): void {}
 }
+
+class ParentOutsideOfDecoratedType // not of the type InjectedInterface
+{
+    public function injectParent(): void {}
+}
+
+class DecoratedRegistered extends ParentOutsideOfDecoratedType implements InjectedInterface
+{
+    protected function injectProtected(): void {} // error: Unused NetteContainerProvider\DecoratedRegistered::injectProtected
+}
+
+interface BaseFactory {}
+
+interface ExtendedFactory extends BaseFactory // the decorator of BaseFactory injects into the product
+{
+    public function create(): ExtendedFactoryProduct; // error: Unused NetteContainerProvider\ExtendedFactory::create
+}
+
+class ExtendedFactoryProduct
+{
+    public function injectFoo(): void {}
+}
+
+class NotRegisteredChildOfProduct extends ExtendedFactoryProduct
+{
+    public function injectBar(): void {} // error: Unused NetteContainerProvider\NotRegisteredChildOfProduct::injectBar
+}
+
+interface NotFactory // has more methods than create()
+{
+    public function create(): NotProduct; // error: Unused NetteContainerProvider\NotFactory::create
+
+    public function other(): void; // error: Unused NetteContainerProvider\NotFactory::other
+}
+
+class NotFactoryImplementation implements NotFactory
+{
+    public static function make(): self
+    {
+        return new self();
+    }
+
+    public function injectFoo(): void {}
+
+    public function create(): NotProduct // error: Unused NetteContainerProvider\NotFactoryImplementation::create
+    {
+        return new NotProduct();
+    }
+
+    public function other(): void {} // error: Unused NetteContainerProvider\NotFactoryImplementation::other
+}
+
+class NotProduct
+{
+    public function injectFoo(): void {} // error: Unused NetteContainerProvider\NotProduct::injectFoo
+}
+
+interface ReferencedInterface {}
+
+class ParentOutsideOfReferencedType // not of the type ReferencedInterface
+{
+    public function injectParent(): void {}
+}
+
+class ReferencedByType extends ParentOutsideOfReferencedType implements ReferencedInterface {}

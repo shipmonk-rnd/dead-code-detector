@@ -125,43 +125,62 @@ final class NetteUsageProviderTest extends PHPStanTestCase
 
     /**
      * @param list<string> $neons
-     * @param array{classes: list<string>, types: list<string>} $expected
+     * @param list<array{class: string, product: string|null, isExact: bool, inject: bool}> $expectedServices
+     * @param list<string> $expectedDecorators
      */
     #[DataProvider('provideInjectedServices')]
     public function testFindInjectedServicesInNeon(
         array $neons,
-        array $expected,
+        array $expectedServices,
+        array $expectedDecorators = [],
     ): void
     {
-        self::assertSame($expected, NetteUsageProvider::findInjectedServicesInNeon($neons));
+        self::assertSame(
+            ['services' => $expectedServices, 'decorators' => $expectedDecorators],
+            NetteUsageProvider::findInjectedServicesInNeon($neons),
+        );
     }
 
     /**
-     * @return iterable<string, array{list<string>, array{classes: list<string>, types: list<string>}}>
+     * @return iterable<string, array{0: list<string>, 1: list<array{class: string, product: string|null, isExact: bool, inject: bool}>, 2?: list<string>}>
      */
     public static function provideInjectedServices(): iterable
     {
-        $none = ['classes' => [], 'types' => []];
+        $bar = ['class' => 'Foo\\Bar', 'product' => null, 'isExact' => true, 'inject' => true];
+        $barWithoutInject = ['class' => 'Foo\\Bar', 'product' => null, 'isExact' => true, 'inject' => false];
+        $barType = ['class' => 'Foo\\Bar', 'product' => null, 'isExact' => false, 'inject' => true];
+        $baz = ['class' => 'Foo\\Baz', 'product' => null, 'isExact' => true, 'inject' => true];
+        $factory = ['class' => 'Foo\\BarFactory', 'product' => null, 'isExact' => true, 'inject' => true];
 
-        yield 'create' => [["services:\n\t-\n\t\tcreate: Foo\\Bar(1)\n\t\tinject: true"], ['classes' => ['Foo\\Bar']] + $none];
-        yield 'type' => [["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\tinject: yes"], ['classes' => ['Foo\\Bar']] + $none];
-        yield 'factory call with type' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Baz::make()\n\t\ttype: Foo\\Bar\n\t\tinject: true"], ['classes' => [], 'types' => ['Foo\\Bar']]];
-        yield 'generated factory' => [["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tinject: true"], ['classes' => ['Foo\\BarFactory'], 'types' => []]];
-        yield 'generated factory with product' => [["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Bar\n\t\tinject: true"], ['classes' => ['Foo\\Bar']] + $none];
-        yield 'altered by type' => [["services:\n\t@Foo\\Bar:\n\t\tinject: true"], ['classes' => [], 'types' => ['Foo\\Bar']]];
-        yield 'decorator' => [["decorator:\n\tFoo\\Bar:\n\t\tinject: true\n\tFoo\\Baz:\n\t\tinject: false\n\tFoo\\Qux:\n\t\tsetup: []"], ['classes' => [], 'types' => ['Foo\\Bar']]];
-        yield 'without inject' => [["services:\n\t- Foo\\Bar\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: false"], $none];
-        yield 'imported' => [["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\timported: true\n\t\tinject: true"], $none];
-        yield 'enabled in other file' => [["services:\n\tfoo: Foo\\Bar", "services:\n\tfoo:\n\t\tinject: true"], ['classes' => ['Foo\\Bar']] + $none];
-        yield 'disabled in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo:\n\t\tinject: false"], $none];
-        yield 'replaced in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo!:\n\t\tcreate: Foo\\Baz"], $none];
-        yield 'removed in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo: false"], $none];
-        yield 'legacy key in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo:\n\t\tfactory: Foo\\Baz"], ['classes' => ['Foo\\Baz']] + $none];
-        yield 'tag' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\ttags: [nette.inject]\n\tbaz:\n\t\tcreate: Foo\\Baz\n\t\ttags: [nette.inject: true]\n\tqux:\n\t\tcreate: Foo\\Qux\n\t\ttags: [nette.inject: false]"], ['classes' => ['Foo\\Bar', 'Foo\\Baz']] + $none];
-        yield 'tag in decorator' => [["decorator:\n\tFoo\\Bar:\n\t\ttags: [nette.inject]"], ['classes' => [], 'types' => ['Foo\\Bar']]];
-        yield 'alias' => [["services:\n\tfoo: Foo\\Bar\n\tbar:\n\t\tcreate: @foo\n\t\tinject: true\n\tcycle:\n\t\tcreate: @cycle\n\t\tinject: true"], ['classes' => ['Foo\\Bar'], 'types' => ['cycle']]];
-        yield 'section without merging' => [["services!:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true"], ['classes' => ['Foo\\Bar']] + $none];
-        yield 'no config' => [['parameters:'], $none];
+        yield 'create' => [["services:\n\t-\n\t\tcreate: Foo\\Bar\n\t\tinject: true"], [$bar]];
+        yield 'type' => [["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\tinject: yes"], [$bar]];
+        yield 'factory call with type' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Baz::make()\n\t\ttype: Foo\\Bar\n\t\tinject: true"], [$barType]];
+        yield 'generated factory' => [["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tinject: true"], [$factory]];
+        yield 'generated factory with product' => [["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Bar\n\t\tinject: true"], [[...$factory, 'product' => 'Foo\\Bar']]];
+        yield 'generated factory with type and create' => [["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Baz\n\t\ttype: Foo\\Bar\n\t\tinject: true"], [[...$factory, 'product' => 'Foo\\Bar']]];
+        yield 'generated factory with factory call' => [["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Baz::make()\n\t\tinject: true"], [[...$factory, 'isExact' => false]]];
+        yield 'short generated factory with product' => [["services:\n\tfoo: Foo\\BarFactory(Foo\\Bar)", "services:\n\tfoo:\n\t\tinject: true"], [[...$factory, 'product' => 'Foo\\Bar']]];
+        yield 'altered by type' => [["services:\n\t@Foo\\Bar:\n\t\tinject: true"], [$barType]];
+        yield 'without inject' => [["services:\n\t- Foo\\Bar\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: false"], [$barWithoutInject, $barWithoutInject]];
+        yield 'imported' => [["services:\n\tfoo:\n\t\ttype: Foo\\Bar\n\t\timported: true\n\t\tinject: true"], []];
+        yield 'enabled in other file' => [["services:\n\tfoo: Foo\\Bar", "services:\n\tfoo:\n\t\tinject: true"], [$bar]];
+        yield 'disabled in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo:\n\t\tinject: false"], [$barWithoutInject]];
+        yield 'replaced in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Baz\n\t\tinject: true", "services:\n\tfoo!:\n\t\tcreate: Foo\\Bar"], [$barWithoutInject]];
+        yield 'removed in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo!: false"], []];
+        yield 'section replaced in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services!:\n\tbaz:\n\t\tcreate: Foo\\Baz\n\t\tinject: true"], [$baz]];
+        yield 'legacy key in other file' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\tinject: true", "services:\n\tfoo:\n\t\tfactory: Foo\\Baz"], [$baz]];
+        yield 'tag' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\ttags: [nette.inject]\n\tbaz:\n\t\tcreate: Foo\\Baz\n\t\ttags: [nette.inject: true]"], [$bar, $baz]];
+        yield 'disabled tag wins over inject' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\ttags: [nette.inject: false]", "services:\n\tfoo:\n\t\tinject: true"], [$barWithoutInject]];
+        yield 'tag wins over disabled inject' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\ttags: [nette.inject]", "services:\n\tfoo:\n\t\tinject: false"], [$bar]];
+        yield 'replaced tags' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\t\ttags: [nette.inject]", "services:\n\tfoo:\n\t\ttags!: [foo]"], [$barWithoutInject]];
+        yield 'alias' => [["services:\n\tfoo:\n\t\tcreate: Foo\\Bar\n\tbar:\n\t\tcreate: @foo\n\t\tinject: true"], [$barWithoutInject, $bar]];
+        yield 'alias with type' => [["services:\n\tfoo: Foo\\Baz::make()\n\tbar:\n\t\tcreate: @foo\n\t\ttype: Foo\\Bar\n\t\tinject: true"], [$barType]];
+        yield 'alias cycle' => [["services:\n\tfoo:\n\t\tcreate: @bar\n\t\tinject: true\n\tbar: @foo"], []];
+        yield 'decorator' => [["decorator:\n\tFoo\\Bar:\n\t\tinject: true\n\tFoo\\Baz:\n\t\tinject: false\n\tFoo\\Qux:\n\t\tsetup: []"], [], ['Foo\\Bar']];
+        yield 'decorator with tag' => [["decorator:\n\tFoo\\Bar:\n\t\ttags: [nette.inject]"], [], ['Foo\\Bar']];
+        yield 'decorator inject wins over tag' => [["decorator:\n\tFoo\\Bar:\n\t\tinject: true\n\t\ttags: [nette.inject: false]"], [], ['Foo\\Bar']];
+        yield 'decorator without merging' => [["decorator:\n\tFoo\\Bar:\n\t\tinject: true", "decorator:\n\tFoo\\Bar!:\n\t\tsetup: []\n\tFoo\\Baz!:\n\t\tinject: true"], [], ['Foo\\Baz']];
+        yield 'no config' => [['parameters:'], []];
     }
 
 }

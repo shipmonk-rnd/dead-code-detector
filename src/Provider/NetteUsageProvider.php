@@ -29,6 +29,7 @@ use function ltrim;
 use function preg_match;
 use function preg_match_all;
 use function sprintf;
+use function str_contains;
 use function str_ends_with;
 use function str_starts_with;
 use function substr;
@@ -330,65 +331,100 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      */
     private function markInjectMethods(array $neonContents): void
     {
-        $injected = self::findInjectedServicesInNeon($neonContents);
-        $classes = $injected['classes'];
-        $types = $injected['types'];
+        ['services' => $services, 'decorators' => $types] = self::findInjectedServicesInNeon($neonContents);
 
-        // The container injects into the product of a generated factory, its interface has only the create() method
-        foreach ([...$classes, ...$types] as $factory) {
-            if (!$this->reflectionProvider->hasClass($factory)) {
+        // A reference `@App\Foo` or a service from a factory call can be any class of the type, the same as for a decorator
+        foreach ($services as $service) {
+            if ($service['inject'] && !$service['isExact'] && $service['product'] === null) {
+                $types[] = $service['class'];
+            }
+        }
+
+        foreach ($services as $service) {
+            if (!$this->reflectionProvider->hasClass($service['class'])) {
                 continue;
             }
 
-            $factoryReflection = $this->reflectionProvider->getClass($factory);
+            $serviceReflection = $this->reflectionProvider->getClass($service['class']);
+            $targets = [$service['class']];
 
-            if (count($factoryReflection->getNativeReflection()->getMethods()) === 1) {
-                $types = [...$types, ...$this->getFactoryProductClasses($factoryReflection)];
+            // The container injects into the product of a generated factory
+            if ($this->isGeneratedFactory($serviceReflection)) {
+                $targets = $service['product'] === null ? $this->getFactoryProductClasses($serviceReflection) : [$service['product']];
             }
-        }
 
-        foreach ($types as $injectedType) {
-            $this->injectedTypes[$injectedType] = true;
-            $classes[] = $injectedType;
-        }
+            foreach ($targets as $target) {
+                if (!$this->reflectionProvider->hasClass($target)) {
+                    continue;
+                }
 
-        // A registered service can inherit the method from a parent that is not of the type
-        if ($types !== []) {
-            foreach ($neonContents as $neonContent) {
-                foreach (self::findServiceClassesInNeon($neonContent) as $serviceClass) {
-                    if (!$this->reflectionProvider->hasClass($serviceClass)) {
-                        continue;
-                    }
+                $targetReflection = $this->reflectionProvider->getClass($target);
+                $isOfInjectedType = false;
 
-                    foreach ($types as $type) {
-                        if ($this->reflectionProvider->getClass($serviceClass)->is($type)) {
-                            $classes[] = $serviceClass;
-                        }
-                    }
+                foreach ($types as $type) {
+                    $isOfInjectedType = $isOfInjectedType || $serviceReflection->is($type) || $targetReflection->is($type);
+                }
+
+                if (!$service['inject'] && !$isOfInjectedType) {
+                    continue;
+                }
+
+                $this->markInjectMethodsOfClass($targetReflection);
+
+                if (!$service['isExact'] || $targetReflection->isInterface() || $targetReflection->isAbstract()) {
+                    $this->injectedTypes[$target] = true;
                 }
             }
         }
 
-        foreach ($classes as $class) {
-            if (!$this->reflectionProvider->hasClass($class)) {
+        // The service of the type can be registered outside the configured files (by an extension), so every class of the type counts
+        foreach ($types as $type) {
+            if (!$this->reflectionProvider->hasClass($type)) {
                 continue;
             }
 
-            foreach ($this->reflectionProvider->getClass($class)->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-                if (str_starts_with($method->getName(), 'inject')) {
-                    $this->injectMethods[$method->getDeclaringClass()->getName()][$method->getName()] = true;
+            $typeReflection = $this->reflectionProvider->getClass($type);
+            $injectedClasses = $this->isGeneratedFactory($typeReflection) ? $this->getFactoryProductClasses($typeReflection) : [$type];
+
+            foreach ($injectedClasses as $injectedClass) {
+                if ($this->reflectionProvider->hasClass($injectedClass)) {
+                    $this->injectedTypes[$injectedClass] = true;
+                    $this->markInjectMethodsOfClass($this->reflectionProvider->getClass($injectedClass));
                 }
             }
         }
     }
 
     /**
-     * Extracts services and decorators with `inject: true`. Definitions of the same service in multiple files are merged.
-     * - `classes` are instantiated by the container, or they are interfaces of generated factories
-     * - `types` can be implemented by any class
+     * Marks the methods in their declaring classes, a parent does not need to be of the injected type.
+     */
+    private function markInjectMethodsOfClass(ClassReflection $classReflection): void
+    {
+        foreach ($classReflection->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            if (str_starts_with($method->getName(), 'inject')) {
+                $this->injectMethods[$method->getDeclaringClass()->getName()][$method->getName()] = true;
+            }
+        }
+    }
+
+    /**
+     * See FactoryDefinition::setImplement()
+     */
+    private function isGeneratedFactory(ClassReflection $classReflection): bool
+    {
+        return $classReflection->isInterface()
+            && $classReflection->hasNativeMethod('create')
+            && count($classReflection->getNativeReflection()->getMethods()) === 1;
+    }
+
+    /**
+     * Extracts services and decorators InjectExtension works with. Definitions of the same service in multiple files are merged.
+     * - `class` is the class of the service, or the interface of a generated factory
+     * - `product` is the class created by the generated factory, null when only its `create()` method knows it
+     * - `isExact` is false when the service can be a subclass of the class
      *
      * @param list<string> $neonContents
-     * @return array{classes: list<class-string>, types: list<class-string>}
+     * @return array{services: list<array{class: class-string, product: class-string|null, isExact: bool, inject: bool}>, decorators: list<class-string>}
      */
     public static function findInjectedServicesInNeon(array $neonContents): array
     {
@@ -402,6 +438,10 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 continue;
             }
 
+            // The `!` suffix prevents merging with the previous files, see NeonAdapter::process()
+            $services = isset($decoded['services!']) ? [] : $services;
+            $decorators = isset($decoded['decorator!']) ? [] : $decorators;
+
             foreach (self::getNeonSection($decoded, 'services') as $name => $value) {
                 $definition = self::normalizeDefinition($value);
 
@@ -410,25 +450,24 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                     continue;
                 }
 
-                // The `!` suffix prevents merging, `name: false` removes the service
-                $serviceName = str_ends_with($name, '!') ? substr($name, 0, -1) : $name;
-                $isMerged = $serviceName === $name && $value !== false;
-                $services['@' . $serviceName] = $isMerged ? array_replace($services['@' . $serviceName] ?? [], $definition) : $definition;
+                $serviceName = '@' . self::removeReplaceSuffix($name);
+                $isMerged = !str_ends_with($name, '!') && $value !== false;
+                $services[$serviceName] = $isMerged ? array_replace($services[$serviceName] ?? [], $definition) : $definition;
             }
 
-            foreach (self::getNeonSection($decoded, 'decorator') as $type => $decorator) {
-                $isInjected = is_array($decorator) ? self::normalizeDefinition($decorator)['inject'] ?? null : null;
-
-                if (is_string($type) && $isInjected !== null) {
-                    $decorators[$type] = $isInjected === true;
+            foreach (self::getNeonSection($decoded, 'decorator') as $name => $value) {
+                if (is_string($name) && is_array($value)) {
+                    $type = self::removeReplaceSuffix($name);
+                    $previous = $type === $name ? $decorators[$type] ?? [] : [];
+                    $decorators[$type] = array_replace($previous, self::normalizeDefinition($value));
                 }
             }
         }
 
-        $result = ['classes' => [], 'types' => []];
+        $result = ['services' => [], 'decorators' => []];
 
         foreach ($services as $name => $definition) {
-            if (($definition['inject'] ?? null) !== true || ($definition['imported'] ?? null) === true) {
+            if (($definition['imported'] ?? null) === true) {
                 continue;
             }
 
@@ -437,49 +476,86 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 $definition['create'] = substr($name, 1);
             }
 
-            // An alias `create: @foo` is resolved to the referenced service
-            $visited = [];
+            $service = self::resolveInjectedService($definition, $services);
 
-            while (is_string($definition['create'] ?? null) && isset($services[$definition['create']]) && !isset($visited[$definition['create']])) {
-                $visited[$definition['create']] = true;
-                $definition = $services[$definition['create']];
-            }
-
-            $creator = $definition['create'] ?? null;
-            $creatorClass = is_array($creator) ? null : self::resolveServiceClass($creator);
-            $type = self::resolveServiceClass($definition['type'] ?? null);
-
-            if ($creatorClass !== null) {
-                $result['classes'][] = $creatorClass;
-
-            } elseif ($type !== null) {
-                $result[$creator === null ? 'classes' : 'types'][] = $type;
-
-            } elseif (isset($definition['implement'])) {
-                $factory = self::resolveServiceClass($definition['implement']);
-
-                if ($factory !== null) {
-                    $result['classes'][] = $factory;
-                }
-
-            } elseif (is_string($creator) && str_starts_with($creator, '@')) {
-                $referencedType = self::extractClassName(substr($creator, 1));
-
-                if ($referencedType !== null) {
-                    $result['types'][] = $referencedType;
-                }
+            if ($service !== null) {
+                // ServicesExtension::updateDefinition() adds the tag after the `inject` key, so the tag wins
+                $inject = $definition['injectTag'] ?? $definition['inject'] ?? null;
+                $result['services'][] = [...$service, 'inject' => $inject === true];
             }
         }
 
-        foreach ($decorators as $type => $isInjected) {
-            $decoratedType = $isInjected ? self::extractClassName($type) : null;
+        foreach ($decorators as $type => $decorator) {
+            // DecoratorExtension::beforeCompile() overwrites the tag by the `inject` key
+            $inject = $decorator['inject'] ?? $decorator['injectTag'] ?? null;
+            $class = $inject === true ? self::extractClassName($type) : null;
 
-            if ($decoratedType !== null) {
-                $result['types'][] = $decoratedType;
+            if ($class !== null) {
+                $result['decorators'][] = $class;
             }
         }
 
         return $result;
+    }
+
+    /**
+     * @param array<mixed> $definition
+     * @param array<array<mixed>> $services
+     * @param array<string, true> $visited Aliases can reference each other in a cycle
+     * @return array{class: class-string, product: class-string|null, isExact: bool}|null
+     */
+    private static function resolveInjectedService(
+        array $definition,
+        array $services,
+        array $visited = [],
+    ): ?array
+    {
+        $creator = $definition['create'] ?? null;
+        $creatorClass = is_array($creator) ? null : self::resolveServiceClass($creator);
+        $type = self::resolveServiceClass($definition['type'] ?? null);
+
+        if (isset($definition['implement'])) {
+            $factory = self::resolveServiceClass($definition['implement']);
+
+            // The `type` overrides the creator, see ServicesExtension::updateFactoryDefinition()
+            return $factory === null ? null : [
+                'class' => $factory,
+                'product' => $type ?? $creatorClass,
+                'isExact' => $type !== null || $creator === null || $creatorClass !== null,
+            ];
+        }
+
+        if ($creatorClass !== null) {
+            // The short form of a generated factory `App\FooFactory(App\Foo)`, see DefinitionSchema::normalize()
+            $argument = $creator instanceof Entity && count($creator->attributes) === 1 ? $creator->attributes[0] ?? null : null;
+            $product = is_array($argument) ? null : self::resolveServiceClass($argument);
+
+            return ['class' => $creatorClass, 'product' => $product, 'isExact' => $argument === null || $product !== null];
+        }
+
+        // An alias `create: @foo` is resolved to the referenced service
+        if (is_string($creator) && isset($services[$creator]) && !isset($visited[$creator])) {
+            $aliased = self::resolveInjectedService($services[$creator], $services, $visited + [$creator => true]);
+
+            if ($aliased !== null) {
+                return $aliased;
+            }
+        }
+
+        if ($type !== null) {
+            return ['class' => $type, 'product' => null, 'isExact' => $creator === null];
+        }
+
+        $referencedType = is_string($creator) && str_starts_with($creator, '@') && str_contains($creator, '\\')
+            ? self::extractClassName(substr($creator, 1))
+            : null;
+
+        return $referencedType === null ? null : ['class' => $referencedType, 'product' => null, 'isExact' => false];
+    }
+
+    private static function removeReplaceSuffix(string $key): string
+    {
+        return str_ends_with($key, '!') ? substr($key, 0, -1) : $key;
     }
 
     /**
@@ -499,7 +575,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
     /**
      * Converts the short form and the legacy keys as DefinitionSchema::normalize() does.
-     * The tag `nette.inject` is converted to the `inject` key, which is a shortcut for it.
+     * The tag `nette.inject` is extracted to the `injectTag` key, `inject` is a shortcut for it.
      *
      * @return array<mixed>
      */
@@ -516,7 +592,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         $definition = [];
 
         foreach ($value as $key => $item) {
-            $definition[is_string($key) && str_ends_with($key, '!') ? substr($key, 0, -1) : $key] = $item;
+            $definition[is_string($key) ? self::removeReplaceSuffix($key) : $key] = $item;
         }
 
         if (isset($definition['factory']) && !isset($definition['create'])) {
@@ -529,11 +605,16 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             unset($definition['class']);
         }
 
+        // Tags `tags!` replace the tags from a previous file
+        if (isset($value['tags!'])) {
+            $definition['injectTag'] = null;
+        }
+
         foreach (is_array($definition['tags'] ?? null) ? $definition['tags'] : [] as $tag => $attributes) {
             if ($tag === 'nette.inject') {
-                $definition['inject'] = (bool) $attributes;
+                $definition['injectTag'] = (bool) $attributes;
             } elseif (is_int($tag) && $attributes === 'nette.inject') {
-                $definition['inject'] = true;
+                $definition['injectTag'] = true;
             }
         }
 
