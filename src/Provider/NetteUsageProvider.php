@@ -274,9 +274,9 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      */
     public static function findServiceClassesInNeon(string $neonContent): array
     {
-        $decoded = Neon::decode($neonContent);
+        $decoded = self::decodeNeon($neonContent);
 
-        if (!is_array($decoded) || !isset($decoded['services']) || !is_array($decoded['services'])) {
+        if (!isset($decoded['services']) || !is_array($decoded['services'])) {
             return [];
         }
 
@@ -295,14 +295,15 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
     /**
      * Extracts the classes of services named in a NEON `services:` block, so `@name` references can be resolved.
+     * The `!` suffix of the name is kept.
      *
      * @return array<string, list<string>|null> See resolveServiceTypes(), null when the service is removed by `name: false`
      */
     public static function findNamedServiceClassesInNeon(string $neonContent): array
     {
-        $decoded = Neon::decode($neonContent);
+        $decoded = self::decodeNeon($neonContent);
 
-        if (!is_array($decoded) || !isset($decoded['services']) || !is_array($decoded['services'])) {
+        if (!isset($decoded['services']) || !is_array($decoded['services'])) {
             return [];
         }
 
@@ -310,7 +311,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
         foreach ($decoded['services'] as $name => $entry) {
             if (is_string($name) && self::extractServiceKeyType($name) === null) {
-                $classes[self::normalizeServiceName($name)] = $entry === false ? null : self::resolveServiceTypes($entry);
+                $classes[$name] = $entry === false ? null : self::resolveServiceTypes($entry);
             }
         }
 
@@ -343,8 +344,14 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             }
         }
 
-        // Definitions of the same service in multiple files are merged, all their classes are kept
-        foreach (self::findNamedServiceClassesInNeon($contents) as $name => $classes) {
+        // Definitions of the same service in multiple files are merged, the `!` suffix of the name replaces the previous one
+        foreach (self::findNamedServiceClassesInNeon($contents) as $key => $classes) {
+            $name = self::normalizeServiceName($key);
+
+            if ($name !== $key) {
+                unset($namedServiceClasses[$name]);
+            }
+
             if ($classes === null) {
                 unset($namedServiceClasses[$name]);
             } else {
@@ -492,12 +499,8 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      */
     public static function findStatementsInNeon(string $neonContent): array
     {
-        $decoded = Neon::decode($neonContent);
+        $decoded = self::decodeNeon($neonContent);
         $result = ['classes' => [], 'staticMethods' => [], 'serviceMethods' => []];
-
-        if (!is_array($decoded)) {
-            return $result;
-        }
 
         // Setup is collected with the set up service, the remaining statements are collected below
         $services = is_array($decoded['services'] ?? null) ? $decoded['services'] : [];
@@ -797,6 +800,44 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         }
 
         return [];
+    }
+
+    /**
+     * The `!` suffix is removed from all keys as NeonAdapter::process() does, only the names of services keep it.
+     *
+     * @return array<mixed>
+     */
+    private static function decodeNeon(string $neonContent): array
+    {
+        $decoded = Neon::decode($neonContent);
+        $result = [];
+
+        foreach (is_array($decoded) ? $decoded : [] as $key => $section) {
+            $name = is_string($key) ? self::normalizeServiceName($key) : $key;
+
+            if ($name === 'services' && is_array($section)) {
+                $result[$name] = array_map(self::removeKeySuffixes(...), $section);
+            } else {
+                $result[$name] = self::removeKeySuffixes($section);
+            }
+        }
+
+        return $result;
+    }
+
+    private static function removeKeySuffixes(mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        $result = [];
+
+        foreach ($value as $key => $item) {
+            $result[is_string($key) ? self::normalizeServiceName($key) : $key] = self::removeKeySuffixes($item);
+        }
+
+        return $result;
     }
 
     /**

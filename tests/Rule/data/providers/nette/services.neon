@@ -116,6 +116,8 @@ services:
         type: NetteContainerProvider\ImportedWithArgument
         arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]
         imported: true
+    replacedInOtherFile: NetteContainerProvider\ReplacedService
+    viaReplacedInOtherFile: @replacedInOtherFile::create()
 
 decorator:
     NetteContainerProvider\DecoratedService:

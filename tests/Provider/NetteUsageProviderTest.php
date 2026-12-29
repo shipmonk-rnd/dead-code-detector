@@ -105,7 +105,7 @@ final class NetteUsageProviderTest extends PHPStanTestCase
     {
         yield 'named entries' => ["services:\n\tfoo: Foo\\Bar\n\tbaz:\n\t\tcreate: \\Foo\\Baz(1)", ['foo' => ['Foo\\Bar'], 'baz' => ['Foo\\Baz']]];
         yield 'dotted name' => ["services:\n\tfoo.bar: Foo\\Bar", ['foo.bar' => ['Foo\\Bar']]];
-        yield 'name without merging' => ["services:\n\tfoo!: Foo\\Bar", ['foo' => ['Foo\\Bar']]];
+        yield 'name without merging' => ["services!:\n\tfoo!: Foo\\Bar", ['foo!' => ['Foo\\Bar']]];
         yield 'type and create' => ["services:\n\tfoo:\n\t\ttype: Foo\\Base\n\t\tcreate: Foo\\Bar", ['foo' => ['Foo\\Base', 'Foo\\Bar']]];
         yield 'type with factory' => ["services:\n\tfoo:\n\t\tcreate: @other::make()\n\t\ttype: Foo\\Bar", ['foo' => ['\\Foo\\Bar']]];
         yield 'class with factory' => ["services:\n\tfoo:\n\t\tfactory: Foo\\Bar::create\n\t\tclass: Foo\\Bar", ['foo' => ['\\Foo\\Bar']]];
@@ -173,6 +173,7 @@ final class NetteUsageProviderTest extends PHPStanTestCase
         yield 'self setup of generated factory with product from factory call' => ["services:\n\tname:\n\t\timplement: Foo\\BarFactory\n\t\tcreate: Foo\\Baz::make()\n\t\tsetup:\n\t\t\t- setFoo", ['classes' => [], 'staticMethods' => [['Foo\\Baz', 'make']], 'serviceMethods' => [['\\Foo\\BarFactory::create()', 'setFoo']]]];
         yield 'self setup of anonymous generated factory' => ["services:\n\t-\n\t\timplement: Foo\\BarFactory\n\t\tsetup:\n\t\t\t- setFoo", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\BarFactory::create()', 'setFoo']]]];
         yield 'self setup of decorator' => ["decorator:\n\tFoo\\Bar:\n\t\tsetup:\n\t\t\t- setFoo\n\t\t\t- @other::register(@self)", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['\\Foo\\Bar', 'setFoo'], ['other', 'register']]]];
+        yield 'keys without merging' => ["services!:\n\tname:\n\t\tcreate!: Foo\\Bar::make\n\t\tsetup!:\n\t\t\t- setFoo(1)\ndecorator!:\n\tFoo\\Baz:\n\t\tsetup!:\n\t\t\t- setBaz", ['classes' => [], 'staticMethods' => [['Foo\\Bar', 'make']], 'serviceMethods' => [['name', 'setFoo'], ['\\Foo\\Baz', 'setBaz']]]];
         yield 'self in setup arguments' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- setFoo(@self::getFoo())\n\t\t\t- setBar: [@self::getBar()]", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['name', 'setFoo'], ['name', 'getFoo'], ['name', 'setBar'], ['name', 'getBar']]]];
         yield 'self in setup chain' => ["services:\n\tname:\n\t\ttype: Foo\\Bar\n\t\tsetup:\n\t\t\t- @self::getFoo()::init()", ['classes' => [], 'staticMethods' => [], 'serviceMethods' => [['name', 'getFoo']]]];
         yield 'self outside of setup is skipped' => ["services:\n\t- Foo\\Bar(@self::make())", ['classes' => ['Foo\\Bar'], 'staticMethods' => [], 'serviceMethods' => []]];

@@ -407,3 +407,15 @@ class ProductImplementation implements ProductInterface // the container knows o
 
     public function notCalled(): void {} // error: Unused NetteContainerProvider\ProductImplementation::notCalled
 }
+
+class ReplacedService
+{
+    public function create(): void {} // error: Unused NetteContainerProvider\ReplacedService::create
+}
+
+class ReplacingService
+{
+    public function setFoo(): void {}
+
+    public function create(): void {}
+}
