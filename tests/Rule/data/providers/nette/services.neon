@@ -29,10 +29,125 @@ services:
     viaArrayCallable: [NetteContainerProvider\StaticFactoryWithoutParentheses, createViaArrayCallable]
     viaCreateKeyArrayCallable:
         create: [NetteContainerProvider\StaticFactoryWithoutParentheses, createViaCreateKeyArrayCallable]
+    serviceWithMethods: NetteContainerProvider\ServiceWithMethods
+    viaServiceMethod: @serviceWithMethods::create
+    viaServiceMethodWithArguments:
+        create: @serviceWithMethods::createWithArgument(1)
+    viaServiceMethodArrayCallable: [@serviceWithMethods, createViaArrayCallable]
+    viaInheritedServiceMethod: @serviceWithMethods::createInParent()
+    viaTypedServiceMethod: @NetteContainerProvider\TypedService::createViaType()
+    typedServiceImplementation: NetteContainerProvider\TypedServiceImplementation
+    typedServiceImplementationWithInheritedMethod: NetteContainerProvider\TypedServiceImplementationWithInheritedMethod
+    viaTypedServiceMethodOutsideConfig: @NetteContainerProvider\TypedServiceOutsideConfig::createViaType()
+    withServiceSetup:
+        type: NetteContainerProvider\RegisteredWithServiceSetup
+        setup:
+            - @serviceWithMethods::register
+            - @serviceWithMethods::registerWithArgument(@self)
+    viaUnknownServiceMethod: @unknownService::create()
+    viaTypedServiceMethodWithBackslash: @\NetteContainerProvider\TypedServiceWithBackslash::createViaType()
+    viaStaticServiceMethod: @serviceWithMethods::createStatic()
+    viaMixedCaseServiceMethod: @serviceWithMethods::CREATEMIXEDCASE()
+    viaChainedServiceMethod: @serviceWithMethods::createChained()::notCalledInChain()
+    importedWithMethods:
+        type: NetteContainerProvider\ImportedWithMethods
+        imported: true
+    viaImportedServiceMethod: @importedWithMethods::create()
+    typeWithFactory:
+        create: @serviceWithMethods::createChained()
+        type: NetteContainerProvider\TypeWithFactory
+    viaTypeWithFactoryMethod: @typeWithFactory::create()
+    generatedFactory:
+        implement: NetteContainerProvider\GeneratedFactory
+        create: NetteContainerProvider\GeneratedFactoryProduct
+    viaGeneratedFactoryMethod: @generatedFactory::create()
+    selfSetup:
+        type: NetteContainerProvider\SelfSetup
+        setup:
+            - setFoo(1)
+            - @self::setBar
+            - setBaz: [1]
+            - setBar(@self::getForArgument())
+            - @self::getForChain()::init()
+    -
+        create: NetteContainerProvider\AnonymousSelfSetup
+        setup:
+            - setFoo
+    definedInOtherFile:
+        type: NetteContainerProvider\DefinedInFirstFile
+    removedInOtherFile: NetteContainerProvider\RemovedInOtherFile
+    viaServiceRemovedInOtherFile: @removedInOtherFile::create()
+    generatedFactoryWithSetup:
+        implement: NetteContainerProvider\GeneratedFactoryWithSetup
+        create: NetteContainerProvider\GeneratedFactoryWithSetupProduct
+        setup:
+            - setFoo(1)
+            - @self::setBar
+    viaGeneratedFactoryWithSetupMethod: @generatedFactoryWithSetup::create()
+    -
+        implement: NetteContainerProvider\GeneratedFactoryWithoutCreate
+        setup:
+            - setFoo
+    viaGeneratedFactoryWithoutCreateMethod: @NetteContainerProvider\GeneratedFactoryWithoutCreate::create()
+    @NetteContainerProvider\AlteredByType:
+        setup:
+            - setFoo
+            - @self::setBar
+    fromStaticFactory:
+        create: NetteContainerProvider\ProductsFactory::createStatic()
+        setup:
+            - setFoo
+    viaFromStaticFactory: @fromStaticFactory::createNext()
+    productsFactory: NetteContainerProvider\ProductsFactory
+    -
+        create: @productsFactory::createAnonymous
+        setup:
+            - setFoo
+    fromChainOfServices: @viaFromStaticFactory::createLast()
+    viaFromChainOfServices: @fromChainOfServices::call()
+    interfaceFromFactory:
+        create: @productsFactory::createInterface()
+        type: NetteContainerProvider\ProductInterface
+        setup:
+            - setFoo
+    cycleA: @cycleB::create()
+    cycleB: @cycleA::create()
     importedWithArgument:
         type: NetteContainerProvider\ImportedWithArgument
         arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]
         imported: true
+    replacedInOtherFile: NetteContainerProvider\ReplacedService
+    viaReplacedInOtherFile: @replacedInOtherFile::create()
+    factorySetUpInOtherFile: NetteContainerProvider\FactorySetUpInOtherFile
+    aliased: NetteContainerProvider\AliasedService
+    alias: @aliased
+    viaAlias: @alias::create()
+    -
+        create: @aliased
+        setup:
+            - setFoo
+    aliasCycle: @aliasCycle
+    viaAliasCycle: @aliasCycle::create()
+    fromNullableFactory:
+        create: @productsFactory::createNullable()
+        setup:
+            - setFoo
+    viaMixedCaseStaticMethod: NetteContainerProvider\StaticFactoryWithoutParentheses::CREATEMIXEDCASE()
+    viaHandWrittenFactory: @NetteContainerProvider\HandWrittenFactory::create()
+
+decorator:
+    NetteContainerProvider\DecoratedFactory:
+        setup:
+            - setFoo
+    NetteContainerProvider\HandWrittenFactory:
+        setup:
+            - setFoo
+    NetteContainerProvider\DecoratedService:
+        setup:
+            - setDecorated
+    NetteContainerProvider\DecoratedInterface:
+        setup:
+            - setDecorated
 
 parameters:
     notEvaluated: NetteContainerProvider\InParameters()
@@ -40,3 +155,5 @@ parameters:
 someExtension:
     integrations:
         - NetteContainerProvider\ExtensionStatement(null)
+    serviceStatement: @serviceWithMethods::createInExtension()
+    serviceCallable: [@serviceWithMethods, notCalledByExtension]
