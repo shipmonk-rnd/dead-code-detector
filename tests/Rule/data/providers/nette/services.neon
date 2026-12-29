@@ -133,9 +133,13 @@ services:
         setup:
             - setFoo
     viaMixedCaseStaticMethod: NetteContainerProvider\StaticFactoryWithoutParentheses::CREATEMIXEDCASE()
+    viaHandWrittenFactory: @NetteContainerProvider\HandWrittenFactory::create()
 
 decorator:
     NetteContainerProvider\DecoratedFactory:
+        setup:
+            - setFoo
+    NetteContainerProvider\HandWrittenFactory:
         setup:
             - setFoo
     NetteContainerProvider\DecoratedService:

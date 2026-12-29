@@ -465,3 +465,24 @@ class NullableProduct
 {
     public function setFoo(): void {}
 }
+
+interface HandWrittenFactory // has only create() like a generated factory, but a class implements it
+{
+    public function create(): HandWrittenFactoryProduct;
+}
+
+class HandWrittenFactoryProduct
+{
+}
+
+class HandWrittenFactoryImplementation implements HandWrittenFactory // not in the configured files, an extension can register it
+{
+    public function create(): HandWrittenFactoryProduct
+    {
+        return new HandWrittenFactoryProduct();
+    }
+
+    public function setFoo(): void {}
+
+    public function notSetUp(): void {} // error: Unused NetteContainerProvider\HandWrittenFactoryImplementation::notSetUp
+}

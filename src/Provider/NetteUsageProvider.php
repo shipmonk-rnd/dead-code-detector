@@ -438,6 +438,8 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
      * which Nette DI adds to the product. The definition with the setup does not need to know it is a factory,
      * it can be a decorator or a definition merged from another file.
      *
+     * A class can implement such an interface too, then the setup runs on that class. So the interface stays a reference.
+     *
      * @return list<string>
      */
     private function resolveSetupOfGeneratedFactory(
@@ -461,7 +463,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
             return [$reference];
         }
 
-        return array_map(static fn (string $product): string => '\\' . $product, $this->getReturnedClasses($classReflection, 'create'));
+        return [$reference, ...array_map(static fn (string $product): string => '\\' . $product, $this->getReturnedClasses($classReflection, 'create'))];
     }
 
     /**
