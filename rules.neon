@@ -272,6 +272,11 @@ services:
         tags:
             - phpstan.parser.richParserNodeVisitor
 
+    -
+        class: ShipMonk\PHPStan\DeadCode\Visitor\PromotedPropertyCopyVisitor
+        tags:
+            - phpstan.parser.richParserNodeVisitor
+
 parameters:
     parametersNotInvalidatingCache:
         - parameters.shipmonkDeadCode.debug.usagesOf

@@ -31,6 +31,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Visitor\PromotedPropertyCopyVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyHookBackingValueVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyWriteVisitor;
 use function array_map;
@@ -114,6 +115,10 @@ final class PropertyAccessCollector implements Collector
         $callerType = $scope->getType($node->var);
 
         foreach ($propertyNames as $propertyName) {
+            if ($accessType === AccessType::READ && $this->isCopyToSamePromotedProperty($node, $scope, $propertyName, $callerType)) {
+                continue;
+            }
+
             $callsHook = !$this->isSelfReferenceInPropertyHook($node, $scope, $propertyName);
 
             foreach ($this->getDeclaringTypesWithProperty($propertyName, $callerType, null) as $propertyRef) {
@@ -276,6 +281,36 @@ final class PropertyAccessCollector implements Collector
         }
 
         return $function->isMethodOrPropertyHook() && $function->getHookedPropertyName() === $propertyName;
+    }
+
+    /**
+     * new self($object->prop) only moves the value to the same promoted property of the new instance, no code consumes it.
+     */
+    private function isCopyToSamePromotedProperty(
+        PropertyFetch $fetch,
+        Scope $scope,
+        ?string $propertyName,
+        Type $callerType,
+    ): bool
+    {
+        if ($propertyName === null || $fetch->getAttribute(PromotedPropertyCopyVisitor::IS_PROMOTED_PROPERTY_COPY, false) !== true) {
+            return false;
+        }
+
+        $instantiatedClassName = $scope->getClassReflection()?->getName();
+        $callerClasses = $this->getObjectClassReflections($callerType);
+
+        foreach ($callerClasses as $callerClass) {
+            if (!$callerClass->hasNativeProperty($propertyName)) {
+                return false;
+            }
+
+            if ($callerClass->getNativeProperty($propertyName)->getDeclaringClass()->getName() !== $instantiatedClassName) {
+                return false;
+            }
+        }
+
+        return $callerClasses !== [];
     }
 
     private function registerForeachTargetWrites(

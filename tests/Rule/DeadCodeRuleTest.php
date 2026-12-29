@@ -1123,6 +1123,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'property-promoted-hook' => [__DIR__ . '/data/properties/promoted-hook.php'];
         yield 'property-promoted-parent' => [__DIR__ . '/data/properties/promoted-parent.php'];
         yield 'property-promoted-parent-2' => [__DIR__ . '/data/properties/promoted-parent-2.php'];
+        yield 'property-promoted-self-copy' => [__DIR__ . '/data/properties/promoted-self-copy.php'];
         yield 'property-hooks-1' => [__DIR__ . '/data/properties/hooks-1.php'];
         yield 'property-hooks-2' => [__DIR__ . '/data/properties/hooks-2.php'];
         yield 'property-hooks-3' => [__DIR__ . '/data/properties/hooks-3.php'];

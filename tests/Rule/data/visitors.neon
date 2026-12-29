@@ -3,3 +3,8 @@ services:
         class: ShipMonk\PHPStan\DeadCode\Visitor\PropertyWriteVisitor
         tags:
             - phpstan.parser.richParserNodeVisitor
+
+    -
+        class: ShipMonk\PHPStan\DeadCode\Visitor\PromotedPropertyCopyVisitor
+        tags:
+            - phpstan.parser.richParserNodeVisitor
