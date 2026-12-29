@@ -72,6 +72,8 @@ jobs:
                     # the GitHub API needs two requests for each branch and tag of a vcs repository; a git clone needs none and does not use the API rate limit
                     composer config use-github-api false
                     composer config repositories.pr vcs "https://github.com/$HEAD_REPO"
+                    # a locked version with a new advisory must stay installable, the job only analyses that code; the malware policy stays on
+                    composer config policy.advisories.block false
                     # phpstan/phpstan:* overrides projects pinning older PHPStan than DCD requires; only DCD errors are checked
                     composer require --dev "shipmonk/dead-code-detector:dev-$HEAD_REF" "phpstan/phpstan:*" --with-all-dependencies --minimal-changes
 
