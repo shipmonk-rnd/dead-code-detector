@@ -23,6 +23,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function sprintf;
 use function strtolower;
 
@@ -115,11 +116,11 @@ final class LatteUsageProvider implements ActivatableUsageProvider
                 continue;
             }
 
-            if ($method->getAttributes('Latte\Attributes\TemplateFilter') !== []) {
+            if (ReflectionHelper::hasAttribute($method, 'Latte\Attributes\TemplateFilter')) {
                 $usages[] = $this->createMethodUsage($className, $method->getName(), 'Latte filter via #[TemplateFilter] attribute');
             }
 
-            if ($method->getAttributes('Latte\Attributes\TemplateFunction') !== []) {
+            if (ReflectionHelper::hasAttribute($method, 'Latte\Attributes\TemplateFunction')) {
                 $usages[] = $this->createMethodUsage($className, $method->getName(), 'Latte function via #[TemplateFunction] attribute');
             }
         }

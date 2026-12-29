@@ -10,6 +10,7 @@ use PHPStan\Node\InClassNode;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use function str_contains;
 
 final class BehatUsageProvider implements ActivatableUsageProvider
@@ -98,7 +99,7 @@ final class BehatUsageProvider implements ActivatableUsageProvider
         string $attributeClass,
     ): bool
     {
-        return $method->getAttributes($attributeClass) !== [];
+        return ReflectionHelper::hasAttribute($method, $attributeClass);
     }
 
     private function createUsage(

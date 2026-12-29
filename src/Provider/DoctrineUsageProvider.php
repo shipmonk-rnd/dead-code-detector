@@ -38,6 +38,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use Throwable;
 use function in_array;
 use function is_string;
@@ -415,7 +416,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         string $attributeClass,
     ): bool
     {
-        return $method->getAttributes($attributeClass) !== [];
+        return ReflectionHelper::hasAttribute($method, $attributeClass);
     }
 
     private function isPartOfAsEntityListener(
@@ -423,7 +424,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         string $methodName,
     ): bool
     {
-        foreach ($class->getAttributes('Doctrine\Bundle\DoctrineBundle\Attribute\AsEntityListener') as $attribute) {
+        foreach (ReflectionHelper::getAttributes($class, 'Doctrine\Bundle\DoctrineBundle\Attribute\AsEntityListener') as $attribute) {
             $listenerMethodName = $attribute->getArguments()['method'] ?? $attribute->getArguments()[1] ?? null;
 
             if (is_string($listenerMethodName) && CaseInsensitiveName::equals($listenerMethodName, $methodName)) {
@@ -439,7 +440,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         string $methodName,
     ): bool
     {
-        foreach ($class->getAttributes('Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener') as $attribute) {
+        foreach (ReflectionHelper::getAttributes($class, 'Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener') as $attribute) {
             $eventName = $attribute->getArguments()['event'] ?? $attribute->getArguments()[0] ?? null;
 
             // AsDoctrineListener doesn't have a 'method' parameter
@@ -466,7 +467,7 @@ final class DoctrineUsageProvider implements ActivatableUsageProvider
         $attributeClass = 'Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag';
 
         // ClassReflection::getAttributes() resolves the argument types of all attributes on each call
-        if ($classReflection->getNativeReflection()->getAttributes($attributeClass) === []) {
+        if (!ReflectionHelper::hasAttribute($classReflection->getNativeReflection(), $attributeClass)) {
             return [];
         }
 

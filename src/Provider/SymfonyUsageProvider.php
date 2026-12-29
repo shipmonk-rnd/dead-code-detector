@@ -16,7 +16,6 @@ use PHPStan\BetterReflection\Reflection\Adapter\ReflectionEnum;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionParameter;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionProperty;
-use PHPStan\BetterReflection\Reflector\Exception\IdentifierNotFound;
 use PHPStan\DependencyInjection\Container;
 use PHPStan\DependencyInjection\ParameterNotFoundException;
 use PHPStan\Node\InClassMethodNode;
@@ -33,7 +32,6 @@ use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use ReflectionAttribute;
 use ReflectionException;
 use ReflectionNamedType;
 use Reflector;
@@ -48,6 +46,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Reflection\ReflectionHelper;
 use SimpleXMLElement;
 use SplFileInfo;
 use Symfony\UX\TwigComponent\Attribute\FromMethod;
@@ -523,7 +522,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
     ): array
     {
         // ClassReflection::getAttributes() resolves the argument types of all attributes on each call
-        if ($classReflection->getNativeReflection()->getAttributes($attributeClass) === []) {
+        if (!ReflectionHelper::hasAttribute($classReflection->getNativeReflection(), $attributeClass)) {
             return [];
         }
 
@@ -566,7 +565,7 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
     {
         $usages = [];
 
-        foreach ($classOrMethod->getAttributes('Symfony\Component\Messenger\Attribute\AsMessageHandler') as $attribute) {
+        foreach (ReflectionHelper::getAttributes($classOrMethod, 'Symfony\Component\Messenger\Attribute\AsMessageHandler') as $attribute) {
             $arguments = $attribute->getArguments();
             $methodName = $arguments['method'] ?? $arguments[3] ?? $defaultMethodName;
 
@@ -1871,35 +1870,32 @@ final class SymfonyUsageProvider implements ActivatableUsageProvider
         return isset($arguments[$name]) && $arguments[$name]->toBoolean()->isTrue()->yes();
     }
 
-    /**
-     * @param ReflectionClass|ReflectionMethod|ReflectionParameter|ReflectionProperty|ReflectionEnum $classOrMethod
-     */
     private function hasAttribute(
-        Reflector $classOrMethod,
+        ReflectionClass|ReflectionEnum|ReflectionMethod|ReflectionParameter|ReflectionProperty $classOrMethod,
         string $attributeClass,
     ): bool
     {
-        return $classOrMethod->getAttributes($attributeClass) !== [];
+        return ReflectionHelper::hasAttribute($classOrMethod, $attributeClass);
     }
 
-    /**
-     * @param ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionEnum $classOrMethod
-     */
     private function hasAttributeInstanceOf(
-        Reflector $classOrMethod,
+        ReflectionClass|ReflectionEnum|ReflectionMethod $classOrMethod,
         string $attributeClass,
     ): bool
     {
-        if ($classOrMethod->getAttributes($attributeClass) !== []) {
-            return true;
+        foreach ($classOrMethod->getAttributes() as $attribute) {
+            $attributeName = $attribute->getName();
+
+            if ($attributeName === $attributeClass) {
+                return true;
+            }
+
+            if ($this->reflectionProvider->hasClass($attributeName) && $this->reflectionProvider->getClass($attributeName)->is($attributeClass)) {
+                return true;
+            }
         }
 
-        try {
-            /** @throws IdentifierNotFound */
-            return $classOrMethod->getAttributes($attributeClass, ReflectionAttribute::IS_INSTANCEOF) !== [];
-        } catch (IdentifierNotFound $e) {
-            return false; // prevent https://github.com/phpstan/phpstan/issues/9618
-        }
+        return false;
     }
 
     private function isSymfonyInstalled(): bool
