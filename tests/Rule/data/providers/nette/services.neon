@@ -91,6 +91,10 @@ services:
         setup:
             - setFoo
             - @self::setBar
+    importedWithArgument:
+        type: NetteContainerProvider\ImportedWithArgument
+        arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]
+        imported: true
 
 decorator:
     NetteContainerProvider\DecoratedService:
@@ -99,10 +103,6 @@ decorator:
     NetteContainerProvider\DecoratedInterface:
         setup:
             - setDecorated
-    importedWithArgument:
-        type: NetteContainerProvider\ImportedWithArgument
-        arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]
-        imported: true
 
 parameters:
     notEvaluated: NetteContainerProvider\InParameters()
