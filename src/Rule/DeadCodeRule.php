@@ -466,9 +466,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     private function recordAccess(CollectedUsage $collectedUsage): void
     {
         $memberUsage = $collectedUsage->getUsage();
-        $originClass = $collectedUsage->isExternalAccess()
-            ? null
-            : $memberUsage->getOrigin()->getClassName();
+        $minimalVisibility = $collectedUsage->getMinimalVisibility();
+        $originClass = $memberUsage->getOrigin()->getClassName();
 
         foreach ($this->getMemberHolders($memberUsage->getMemberRef(), $memberUsage->getAccessType()) as $memberKey => $holders) {
             $widest = $this->widestAccess[$memberKey] ?? null;
@@ -478,10 +477,16 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             }
 
             foreach ($holders as $holder => $inherited) {
-                $access = $this->getAccessLevel($originClass, $holder);
+                $access = $minimalVisibility === Visibility::PUBLIC
+                    ? Visibility::PUBLIC
+                    : $this->getAccessLevel($originClass, $holder);
 
                 if ($inherited && $access === Visibility::PRIVATE && $memberUsage->getMemberType() === MemberType::CONSTANT) {
                     $access = Visibility::PROTECTED; // a descendant does not inherit a private constant, so static::X fails there
+                }
+
+                if ($minimalVisibility < $access) {
+                    $access = $minimalVisibility;
                 }
 
                 if ($widest === null || $access < $widest) {

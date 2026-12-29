@@ -7,6 +7,7 @@ use LogicException;
 use PHPStan\TrinaryLogic;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
 use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
+use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use TypeError;
 use ValueError;
 use function json_decode;
@@ -16,10 +17,13 @@ use const JSON_THROW_ON_ERROR;
 final class CollectedUsage
 {
 
+    /**
+     * @param Visibility::* $minimalVisibility
+     */
     public function __construct(
         private readonly ClassMemberUsage $usage,
         private readonly ?string $excludedBy,
-        private readonly bool $externalAccess = false,
+        private readonly int $minimalVisibility = Visibility::PRIVATE,
     )
     {
     }
@@ -35,13 +39,17 @@ final class CollectedUsage
     }
 
     /**
-     * True when PHP does not check the member visibility in the scope of the usage origin.
-     * Examples: a call made by a framework, a callable array, json_encode() of an object.
-     * Such member must stay public.
+     * The visibility that the member needs because of the kind of this usage, no matter where the usage is.
+     * - public: PHP does not check the visibility in the scope of the usage origin
+     *   (a call made by a framework, a callable array, json_encode() of an object)
+     * - protected: access through static:: in a class that can have descendants
+     * - private: no limit, the origin of the usage decides
+     *
+     * @return Visibility::*
      */
-    public function isExternalAccess(): bool
+    public function getMinimalVisibility(): int
     {
-        return $this->externalAccess;
+        return $this->minimalVisibility;
     }
 
     public function getExcludedBy(): string
@@ -58,7 +66,7 @@ final class CollectedUsage
         return new self(
             $this->usage->concretizeMixedClassNameUsage($className),
             $this->excludedBy,
-            $this->externalAccess,
+            $this->minimalVisibility,
         );
     }
 
@@ -94,8 +102,8 @@ final class CollectedUsage
             $memberRef instanceof ClassConstantRef ? $this->serializeTrinary($memberRef->isEnumCase()) : null,
         ];
 
-        if ($this->externalAccess) {
-            $data[] = true; // the common value (false) is left out to keep the cache small
+        if ($this->minimalVisibility !== Visibility::PRIVATE) {
+            $data[] = $this->minimalVisibility; // the common value is left out to keep the cache small
         }
 
         try {
@@ -111,7 +119,7 @@ final class CollectedUsage
     ): self
     {
         try {
-            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null, 16?: bool} $result */
+            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null, 16?: Visibility::*} $result */
             $result = json_decode($data, associative: true, depth: 2, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new LogicException(
@@ -139,7 +147,7 @@ final class CollectedUsage
             $possibleDescendant,
             $isEnumCase,
         ] = $result;
-        $externalAccess = $result[16] ?? false;
+        $minimalVisibility = $result[16] ?? Visibility::PRIVATE;
 
         try {
             $origin = new UsageOrigin(
@@ -178,7 +186,7 @@ final class CollectedUsage
             throw new LogicException('Deserialization failure: ' . $e->getMessage(), 0, $e);
         }
 
-        return new self($usage, $excludedBy, $externalAccess);
+        return new self($usage, $excludedBy, $minimalVisibility);
     }
 
     private function serializeTrinary(TrinaryLogic $isEnumCaseFetch): int

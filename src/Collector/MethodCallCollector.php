@@ -25,6 +25,7 @@ use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\TypeUtils;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
+use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodUsage;
@@ -169,6 +170,7 @@ final class MethodCallCollector implements Collector
                     ),
                     $staticCall,
                     $scope,
+                    $this->getMinimalVisibilityOfStaticAccess($staticCall->class, $scope),
                 );
             }
         }
@@ -203,7 +205,7 @@ final class MethodCallCollector implements Collector
                             ),
                             $array,
                             $scope,
-                            externalAccess: true, // PHP checks the visibility in the scope that invokes the callable
+                            minimalVisibility: Visibility::PUBLIC, // PHP checks the visibility in the scope that invokes the callable
                         );
                     }
                 }
@@ -223,7 +225,7 @@ final class MethodCallCollector implements Collector
             ),
             $node,
             $scope,
-            externalAccess: true, // the engine creates the attribute instance
+            minimalVisibility: Visibility::PUBLIC, // the engine creates the attribute instance
         );
     }
 
@@ -345,11 +347,14 @@ final class MethodCallCollector implements Collector
         return $result;
     }
 
+    /**
+     * @param Visibility::* $minimalVisibility
+     */
     private function registerUsage(
         ClassMethodUsage $usage,
         Node $node,
         Scope $scope,
-        bool $externalAccess = false,
+        int $minimalVisibility = Visibility::PRIVATE,
     ): void
     {
         $excluderName = null;
@@ -361,7 +366,7 @@ final class MethodCallCollector implements Collector
             }
         }
 
-        $this->usages[] = new CollectedUsage($usage, $excluderName, $externalAccess);
+        $this->usages[] = new CollectedUsage($usage, $excluderName, $this->limitByTraitAccess($minimalVisibility, $usage->getMemberRef(), $scope));
     }
 
 }

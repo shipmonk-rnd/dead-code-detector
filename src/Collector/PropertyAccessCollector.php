@@ -25,6 +25,7 @@ use PHPStan\Type\TypeUtils;
 use Serializable;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
+use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
@@ -156,6 +157,7 @@ final class PropertyAccessCollector implements Collector
                     ),
                     $node,
                     $scope,
+                    $this->getMinimalVisibilityOfStaticAccess($node->class, $scope),
                 );
             }
         }
@@ -217,11 +219,14 @@ final class PropertyAccessCollector implements Collector
         return $propertyRefs;
     }
 
+    /**
+     * @param Visibility::* $minimalVisibility
+     */
     private function registerUsage(
         ClassPropertyUsage $usage,
         Node $node,
         Scope $scope,
-        bool $externalAccess = false,
+        int $minimalVisibility = Visibility::PRIVATE,
     ): void
     {
         $excluderName = null;
@@ -233,7 +238,7 @@ final class PropertyAccessCollector implements Collector
             }
         }
 
-        $this->usages[] = new CollectedUsage($usage, $excluderName, $externalAccess);
+        $this->usages[] = new CollectedUsage($usage, $excluderName, $this->limitByTraitAccess($minimalVisibility, $usage->getMemberRef(), $scope));
     }
 
     /**
@@ -503,7 +508,7 @@ final class PropertyAccessCollector implements Collector
                 ),
                 $node,
                 $scope,
-                externalAccess: true, // the result depends on the property visibility
+                minimalVisibility: Visibility::PUBLIC, // the result depends on the property visibility
             );
         }
     }
@@ -559,7 +564,7 @@ final class PropertyAccessCollector implements Collector
             ),
             $node,
             $scope,
-            externalAccess: true, // the result depends on the property visibility
+            minimalVisibility: Visibility::PUBLIC, // the result depends on the property visibility
         );
 
         foreach ($classReflection->getNativeReflection()->getProperties() as $property) {
@@ -634,7 +639,7 @@ final class PropertyAccessCollector implements Collector
             ),
             $node,
             $scope,
-            externalAccess: true, // the result depends on the property visibility
+            minimalVisibility: Visibility::PUBLIC, // the result depends on the property visibility
         );
 
         foreach ($classReflection->getNativeReflection()->getProperties() as $property) {

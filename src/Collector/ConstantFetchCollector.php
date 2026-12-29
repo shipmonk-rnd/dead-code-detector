@@ -22,6 +22,7 @@ use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeUtils;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
+use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use ShipMonk\PHPStan\DeadCode\Excluder\MemberUsageExcluder;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantUsage;
@@ -245,7 +246,7 @@ final class ConstantFetchCollector implements Collector
                 $origin = UsageOrigin::createRegular($node, $scope);
                 $usage = new ClassConstantUsage($origin, $constantRef);
 
-                $this->registerUsage($usage, $node, $scope);
+                $this->registerUsage($usage, $node, $scope, $this->getMinimalVisibilityOfStaticAccess($node->class, $scope));
             }
         }
     }
@@ -306,10 +307,14 @@ final class ConstantFetchCollector implements Collector
         return $result;
     }
 
+    /**
+     * @param Visibility::* $minimalVisibility
+     */
     private function registerUsage(
         ClassConstantUsage $usage,
         Node $node,
         Scope $scope,
+        int $minimalVisibility = Visibility::PRIVATE,
     ): void
     {
         $excluderName = null;
@@ -321,7 +326,7 @@ final class ConstantFetchCollector implements Collector
             }
         }
 
-        $this->usages[] = new CollectedUsage($usage, $excluderName);
+        $this->usages[] = new CollectedUsage($usage, $excluderName, $this->limitByTraitAccess($minimalVisibility, $usage->getMemberRef(), $scope));
     }
 
 }
