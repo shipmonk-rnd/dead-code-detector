@@ -134,3 +134,49 @@ class StaticFactoryWithoutParentheses
 
     public static function register(RegisteredWithArgument $service): void {}
 }
+
+class InjectedParent
+{
+    public function injectParent(): void {}
+}
+
+class Injected extends InjectedParent // inject: true
+{
+    public function injectFoo(): void {}
+
+    protected function injectProtected(): void {} // error: Unused NetteContainerProvider\Injected::injectProtected
+
+    public function notInject(): void {} // error: Unused NetteContainerProvider\Injected::notInject
+}
+
+interface InjectedProductFactory
+{
+    public function create(): InjectedProduct; // error: Unused NetteContainerProvider\InjectedProductFactory::create
+}
+
+class InjectedProduct
+{
+    public function injectFoo(): void {}
+}
+
+interface InjectedInterface {}
+
+class InjectedByDecorator implements InjectedInterface // an extension can register it
+{
+    public function injectFoo(): void {}
+}
+
+class NotInjected // registered without inject
+{
+    public function injectFoo(): void {} // error: Unused NetteContainerProvider\NotInjected::injectFoo
+}
+
+interface DecoratedProductFactory
+{
+    public function create(): DecoratedProduct; // error: Unused NetteContainerProvider\DecoratedProductFactory::create
+}
+
+class DecoratedProduct // the decorator of the factory injects into its product
+{
+    public function injectFoo(): void {}
+}

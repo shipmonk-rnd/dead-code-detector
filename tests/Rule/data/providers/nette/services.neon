@@ -33,6 +33,19 @@ services:
         type: NetteContainerProvider\ImportedWithArgument
         arguments: [NetteContainerProvider\NotInstantiatedImportedArgument()]
         imported: true
+    injected:
+        create: NetteContainerProvider\Injected
+        inject: true
+    injectedFactory:
+        implement: NetteContainerProvider\InjectedProductFactory
+        inject: true
+    notInjected: NetteContainerProvider\NotInjected
+
+decorator:
+    NetteContainerProvider\InjectedInterface:
+        inject: true
+    NetteContainerProvider\DecoratedProductFactory:
+        inject: true
 
 parameters:
     notEvaluated: NetteContainerProvider\InParameters()

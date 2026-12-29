@@ -15,17 +15,21 @@ use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use ReflectionMethod;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use function array_keys;
+use function array_replace;
 use function class_exists;
 use function count;
 use function explode;
 use function file_get_contents;
 use function is_array;
+use function is_int;
 use function is_string;
 use function lcfirst;
 use function ltrim;
 use function preg_match;
 use function preg_match_all;
 use function sprintf;
+use function str_ends_with;
 use function str_starts_with;
 use function substr;
 use function ucfirst;
@@ -58,6 +62,20 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
     private array $staticFactoryMethods = [];
 
     /**
+     * Methods `injectXxx` of services with `inject: true`, collected from NEON config.
+     *
+     * @var array<class-string, array<string, true>>
+     */
+    private array $injectMethods = [];
+
+    /**
+     * Types with `inject: true` whose service can be any class of the type (decorators, services from a factory call).
+     *
+     * @var array<string, true>
+     */
+    private array $injectedTypes = [];
+
+    /**
      * @param list<string> $containerNeonPaths Paths to NEON files describing the DI container services
      */
     public function __construct(
@@ -74,9 +92,13 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 throw new LogicException('Install nette/neon to use the containerNeonPaths option of the Nette usage provider');
             }
 
+            $neonContents = [];
+
             foreach ($containerNeonPaths as $containerNeonPath) {
-                $this->loadServicesFromNeon($containerNeonPath);
+                $neonContents[] = $this->loadServicesFromNeon($containerNeonPath);
             }
+
+            $this->markInjectMethods($neonContents);
         }
     }
 
@@ -104,6 +126,19 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
 
         if ($method->isStatic() && isset($this->staticFactoryMethods[$className][$methodName])) {
             return VirtualUsageData::withNote('Called by Nette DI container');
+        }
+
+        // See InjectExtension::getInjectMethods()
+        if (str_starts_with($methodName, 'inject') && $method->isPublic()) {
+            if (isset($this->injectMethods[$className][$methodName])) {
+                return VirtualUsageData::withNote('Inject method called by Nette DI container');
+            }
+
+            foreach (array_keys($this->injectedTypes) as $type) {
+                if ($reflection->is($type)) {
+                    return VirtualUsageData::withNote('Inject method called by Nette DI container');
+                }
+            }
         }
 
         return null;
@@ -252,7 +287,7 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         return $classes;
     }
 
-    private function loadServicesFromNeon(string $containerNeonPath): void
+    private function loadServicesFromNeon(string $containerNeonPath): string
     {
         $contents = file_get_contents($containerNeonPath);
 
@@ -286,6 +321,223 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
                 $this->staticFactoryMethods[$declaringClass][$method] = true;
             }
         }
+
+        return $contents;
+    }
+
+    /**
+     * @param list<string> $neonContents
+     */
+    private function markInjectMethods(array $neonContents): void
+    {
+        $injected = self::findInjectedServicesInNeon($neonContents);
+        $classes = $injected['classes'];
+        $types = $injected['types'];
+
+        // The container injects into the product of a generated factory, its interface has only the create() method
+        foreach ([...$classes, ...$types] as $factory) {
+            if (!$this->reflectionProvider->hasClass($factory)) {
+                continue;
+            }
+
+            $factoryReflection = $this->reflectionProvider->getClass($factory);
+
+            if (count($factoryReflection->getNativeReflection()->getMethods()) === 1) {
+                $types = [...$types, ...$this->getFactoryProductClasses($factoryReflection)];
+            }
+        }
+
+        foreach ($types as $injectedType) {
+            $this->injectedTypes[$injectedType] = true;
+            $classes[] = $injectedType;
+        }
+
+        // A registered service can inherit the method from a parent that is not of the type
+        if ($types !== []) {
+            foreach ($neonContents as $neonContent) {
+                foreach (self::findServiceClassesInNeon($neonContent) as $serviceClass) {
+                    if (!$this->reflectionProvider->hasClass($serviceClass)) {
+                        continue;
+                    }
+
+                    foreach ($types as $type) {
+                        if ($this->reflectionProvider->getClass($serviceClass)->is($type)) {
+                            $classes[] = $serviceClass;
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach ($classes as $class) {
+            if (!$this->reflectionProvider->hasClass($class)) {
+                continue;
+            }
+
+            foreach ($this->reflectionProvider->getClass($class)->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+                if (str_starts_with($method->getName(), 'inject')) {
+                    $this->injectMethods[$method->getDeclaringClass()->getName()][$method->getName()] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * Extracts services and decorators with `inject: true`. Definitions of the same service in multiple files are merged.
+     * - `classes` are instantiated by the container, or they are interfaces of generated factories
+     * - `types` can be implemented by any class
+     *
+     * @param list<string> $neonContents
+     * @return array{classes: list<class-string>, types: list<class-string>}
+     */
+    public static function findInjectedServicesInNeon(array $neonContents): array
+    {
+        $services = [];
+        $decorators = [];
+
+        foreach ($neonContents as $neonContent) {
+            $decoded = Neon::decode($neonContent);
+
+            if (!is_array($decoded)) {
+                continue;
+            }
+
+            foreach (self::getNeonSection($decoded, 'services') as $name => $value) {
+                $definition = self::normalizeDefinition($value);
+
+                if (!is_string($name)) {
+                    $services[] = $definition;
+                    continue;
+                }
+
+                // The `!` suffix prevents merging, `name: false` removes the service
+                $serviceName = str_ends_with($name, '!') ? substr($name, 0, -1) : $name;
+                $isMerged = $serviceName === $name && $value !== false;
+                $services['@' . $serviceName] = $isMerged ? array_replace($services['@' . $serviceName] ?? [], $definition) : $definition;
+            }
+
+            foreach (self::getNeonSection($decoded, 'decorator') as $type => $decorator) {
+                $isInjected = is_array($decorator) ? self::normalizeDefinition($decorator)['inject'] ?? null : null;
+
+                if (is_string($type) && $isInjected !== null) {
+                    $decorators[$type] = $isInjected === true;
+                }
+            }
+        }
+
+        $result = ['classes' => [], 'types' => []];
+
+        foreach ($services as $name => $definition) {
+            if (($definition['inject'] ?? null) !== true || ($definition['imported'] ?? null) === true) {
+                continue;
+            }
+
+            // A key `@App\Foo` alters the existing service of that type, see ServicesExtension::convertKeyToName()
+            if (is_string($name) && str_starts_with($name, '@@') && !isset($definition['create']) && !isset($definition['type'])) {
+                $definition['create'] = substr($name, 1);
+            }
+
+            // An alias `create: @foo` is resolved to the referenced service
+            $visited = [];
+
+            while (is_string($definition['create'] ?? null) && isset($services[$definition['create']]) && !isset($visited[$definition['create']])) {
+                $visited[$definition['create']] = true;
+                $definition = $services[$definition['create']];
+            }
+
+            $creator = $definition['create'] ?? null;
+            $creatorClass = is_array($creator) ? null : self::resolveServiceClass($creator);
+            $type = self::resolveServiceClass($definition['type'] ?? null);
+
+            if ($creatorClass !== null) {
+                $result['classes'][] = $creatorClass;
+
+            } elseif ($type !== null) {
+                $result[$creator === null ? 'classes' : 'types'][] = $type;
+
+            } elseif (isset($definition['implement'])) {
+                $factory = self::resolveServiceClass($definition['implement']);
+
+                if ($factory !== null) {
+                    $result['classes'][] = $factory;
+                }
+
+            } elseif (is_string($creator) && str_starts_with($creator, '@')) {
+                $referencedType = self::extractClassName(substr($creator, 1));
+
+                if ($referencedType !== null) {
+                    $result['types'][] = $referencedType;
+                }
+            }
+        }
+
+        foreach ($decorators as $type => $isInjected) {
+            $decoratedType = $isInjected ? self::extractClassName($type) : null;
+
+            if ($decoratedType !== null) {
+                $result['types'][] = $decoratedType;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @return array<mixed>
+     */
+    private static function getNeonSection(
+        array $decoded,
+        string $name,
+    ): array
+    {
+        // The `!` suffix only prevents merging with a previous file, see NeonAdapter::process()
+        $section = $decoded[$name] ?? $decoded[$name . '!'] ?? null;
+
+        return is_array($section) ? $section : [];
+    }
+
+    /**
+     * Converts the short form and the legacy keys as DefinitionSchema::normalize() does.
+     * The tag `nette.inject` is converted to the `inject` key, which is a shortcut for it.
+     *
+     * @return array<mixed>
+     */
+    private static function normalizeDefinition(mixed $value): array
+    {
+        if ($value === null || $value === false) {
+            return [];
+        }
+
+        if (!is_array($value) || isset($value[0], $value[1])) {
+            return ['create' => $value];
+        }
+
+        $definition = [];
+
+        foreach ($value as $key => $item) {
+            $definition[is_string($key) && str_ends_with($key, '!') ? substr($key, 0, -1) : $key] = $item;
+        }
+
+        if (isset($definition['factory']) && !isset($definition['create'])) {
+            $definition['create'] = $definition['factory'];
+            unset($definition['factory']);
+        }
+
+        if (isset($definition['class']) && !isset($definition['type']) && !isset($definition['imported'])) {
+            $definition[isset($definition['create']) ? 'type' : 'create'] = $definition['class'];
+            unset($definition['class']);
+        }
+
+        foreach (is_array($definition['tags'] ?? null) ? $definition['tags'] : [] as $tag => $attributes) {
+            if ($tag === 'nette.inject') {
+                $definition['inject'] = (bool) $attributes;
+            } elseif (is_int($tag) && $attributes === 'nette.inject') {
+                $definition['inject'] = true;
+            }
+        }
+
+        return $definition;
     }
 
     /**
@@ -449,19 +701,31 @@ final class NetteUsageProvider extends ReflectionBasedMemberUsageProvider implem
         // Automatically generated factory interfaces: Nette DI generates a class implementing
         // the interface whose create() returns `new ReturnType(...)`. That return type's
         // constructor also needs to be marked as used - there is no statically visible `new`.
-        if (!$classReflection->isInterface() || !$classReflection->hasNativeMethod('create')) {
-            return;
-        }
-
-        $createMethod = $classReflection->getNativeMethod('create');
-
-        foreach ($createMethod->getVariants() as $variant) {
-            foreach ($variant->getReturnType()->getObjectClassNames() as $returnedClass) {
-                if ($this->reflectionProvider->hasClass($returnedClass)) {
-                    $this->markConstructorDeclaringClass($this->reflectionProvider->getClass($returnedClass));
-                }
+        foreach ($this->getFactoryProductClasses($classReflection) as $productClass) {
+            if ($this->reflectionProvider->hasClass($productClass)) {
+                $this->markConstructorDeclaringClass($this->reflectionProvider->getClass($productClass));
             }
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getFactoryProductClasses(ClassReflection $factory): array
+    {
+        if (!$factory->isInterface() || !$factory->hasNativeMethod('create')) {
+            return [];
+        }
+
+        $productClasses = [];
+
+        foreach ($factory->getNativeMethod('create')->getVariants() as $variant) {
+            foreach ($variant->getReturnType()->getObjectClassNames() as $returnedClass) {
+                $productClasses[] = $returnedClass;
+            }
+        }
+
+        return $productClasses;
     }
 
     /**
