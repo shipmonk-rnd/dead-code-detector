@@ -1152,6 +1152,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'property-write-ref' => [__DIR__ . '/data/properties/write-ref.php'];
         yield 'property-write-foreach' => [__DIR__ . '/data/properties/write-foreach.php'];
         yield 'property-native-reads' => [__DIR__ . '/data/properties/native-reads.php'];
+        yield 'property-foreach-object' => [__DIR__ . '/data/properties/foreach-object.php'];
+        yield 'property-http-build-query' => [__DIR__ . '/data/properties/http-build-query.php'];
         yield 'property-mixed' => [__DIR__ . '/data/properties/mixed/tracked.php'];
 
         // mixed member
