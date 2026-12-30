@@ -5,16 +5,22 @@ namespace ShipMonk\PHPStan\DeadCode\Collector;
 use LogicException;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Eval_;
+use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\Include_;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Name;
 use PhpParser\Node\PropertyHook;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\EnumCase;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Precedence;
+use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
@@ -22,6 +28,7 @@ use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use ShipMonk\PHPStan\DeadCode\Enum\ClassLikeKind;
 use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
+use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyHookBackingValueVisitor;
 use function array_fill_keys;
 use function array_map;
@@ -34,7 +41,7 @@ use function is_string;
  *       name: string,
  *       cases: array<string, array{line: int}>,
  *       constants: array<string, array{line: int}>,
- *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
+ *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, usedInConstructor: bool}>,
  *       methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
  *       parents: array<string, null>,
  *       traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
@@ -43,6 +50,8 @@ use function is_string;
  */
 final class ClassDefinitionCollector implements Collector
 {
+
+    private const FUNCTIONS_USING_ANY_VARIABLE = ['compact', 'func_get_arg', 'func_get_args', 'get_defined_vars'];
 
     public function __construct(
         private readonly ReflectionProvider $reflectionProvider,
@@ -62,7 +71,7 @@ final class ClassDefinitionCollector implements Collector
      *      name: string,
      *      cases: array<string, array{line: int}>,
      *      constants: array<string, array{line: int}>,
-     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
+     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, usedInConstructor: bool}>,
      *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
      *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
@@ -97,6 +106,8 @@ final class ClassDefinitionCollector implements Collector
             ];
 
             if ($methodName === '__construct') {
+                $constructorVariables = $this->getUsedVariables($method);
+
                 foreach ($method->getParams() as $param) {
                     if ($param->isPromoted() && $param->var instanceof Variable && is_string($param->var->name)) {
                         $properties[$param->var->name] = [
@@ -104,6 +115,7 @@ final class ClassDefinitionCollector implements Collector
                             'default' => $param->default !== null,
                             'virtual' => $this->isVirtualProperty($param->var->name, $param->hooks),
                             'setHook' => $this->hasSetHook($param->hooks),
+                            'usedInConstructor' => $constructorVariables === null || isset($constructorVariables[$param->var->name]),
                         ];
                     }
                 }
@@ -132,6 +144,7 @@ final class ClassDefinitionCollector implements Collector
                     'default' => $prop->default !== null,
                     'virtual' => $this->isVirtualProperty($propertyName, $property->hooks),
                     'setHook' => $this->hasSetHook($property->hooks),
+                    'usedInConstructor' => false,
                 ];
             }
         }
@@ -147,6 +160,38 @@ final class ClassDefinitionCollector implements Collector
             'traits' => $this->getTraits($node),
             'interfaces' => $this->getInterfaces($reflection),
         ];
+    }
+
+    /**
+     * @return array<string, true>|null Null when the method can use any variable
+     */
+    private function getUsedVariables(ClassMethod $method): ?array
+    {
+        $variables = [];
+
+        foreach ((new NodeFinder())->find($method->stmts ?? [], static fn (): bool => true) as $node) {
+            if ($node instanceof Include_ || $node instanceof Eval_) {
+                return null;
+            }
+
+            if (
+                $node instanceof FuncCall
+                && $node->name instanceof Name
+                && CaseInsensitiveName::isOneOf($node->name->toString(), self::FUNCTIONS_USING_ANY_VARIABLE)
+            ) {
+                return null;
+            }
+
+            if ($node instanceof Variable) {
+                if (!is_string($node->name)) {
+                    return null;
+                }
+
+                $variables[$node->name] = true;
+            }
+        }
+
+        return $variables;
     }
 
     /**

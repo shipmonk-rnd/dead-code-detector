@@ -61,6 +61,20 @@ final class SerializationTest extends TestCase
             ),
             '["excluder",2,1,true,"Clazz","method",1,1,"\/app\/index.php",7,null,null,null,"CONSTANT",true,0]',
         ];
+
+        yield 'copied property' => [
+            '/app/index.php',
+            new CollectedUsage(
+                new ClassPropertyUsage(
+                    new UsageOrigin(className: 'Clazz', memberName: 'method', memberType: MemberType::METHOD, accessType: AccessType::READ, fileName: '/app/index.php', line: 7, provider: null, note: null),
+                    new ClassPropertyRef('Clazz', 'property', possibleDescendant: true),
+                    AccessType::READ,
+                    copiedTo: new ClassPropertyRef('Target', 'promoted', possibleDescendant: false),
+                ),
+                null,
+            ),
+            '[null,3,1,true,"Clazz","method",1,1,"_",7,null,null,"Clazz","property",true,null,"Target","promoted"]',
+        ];
     }
 
 }

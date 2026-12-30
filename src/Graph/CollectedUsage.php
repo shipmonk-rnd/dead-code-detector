@@ -61,6 +61,7 @@ final class CollectedUsage
     {
         $origin = $this->usage->getOrigin();
         $memberRef = $this->usage->getMemberRef();
+        $copiedTo = $this->usage instanceof ClassPropertyUsage ? $this->usage->getCopiedTo() : null;
 
         // a flat list: deserialize() reads the values by position, which is much faster than nested arrays with keys
         $data = [
@@ -82,6 +83,11 @@ final class CollectedUsage
             $memberRef instanceof ClassConstantRef ? $this->serializeTrinary($memberRef->isEnumCase()) : null,
         ];
 
+        if ($copiedTo !== null) {
+            $data[] = $copiedTo->getClassName();
+            $data[] = $copiedTo->getMemberName();
+        }
+
         try {
             return json_encode($data, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
@@ -95,7 +101,7 @@ final class CollectedUsage
     ): self
     {
         try {
-            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null} $result */
+            /** @var array{string|null, value-of<MemberType>, value-of<AccessType>, bool, string|null, string|null, value-of<MemberType>|null, value-of<AccessType>|null, string|null, int|null, string|null, string|null, string|null, string, bool, int|null, 16?: string, 17?: string} $result */
             $result = json_decode($data, associative: true, depth: 2, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new LogicException(
@@ -123,6 +129,9 @@ final class CollectedUsage
             $possibleDescendant,
             $isEnumCase,
         ] = $result;
+
+        $copiedToClassName = $result[16] ?? null;
+        $copiedToPropertyName = $result[17] ?? null;
 
         try {
             $origin = new UsageOrigin(
@@ -155,6 +164,9 @@ final class CollectedUsage
                     new ClassPropertyRef($className, $memberName, $possibleDescendant),
                     AccessType::from($accessType),
                     $callsHook,
+                    $copiedToClassName !== null && $copiedToPropertyName !== null
+                        ? new ClassPropertyRef($copiedToClassName, $copiedToPropertyName, possibleDescendant: false)
+                        : null,
                 ),
             };
         } catch (TypeError | ValueError $e) {

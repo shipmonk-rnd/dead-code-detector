@@ -361,6 +361,24 @@ The same interface is used for exclusion of test-only usages, see above.
  ------ ------------------------------------------------------------------------
 ```
 
+- A property is also part of a dead cycle when its value is only copied to promoted properties that are never read:
+
+```php
+final class Rate
+{
+    public function __construct(
+        public int $amount,
+        public int $divisor, // never read
+    ) {
+    }
+
+    public function withAmount(int $amount): self
+    {
+        return new self($amount, $this->divisor);
+    }
+}
+```
+
 - If you want to report all dead methods individually, you can enable it in your `phpstan.neon.dist`:
 
 ```neon

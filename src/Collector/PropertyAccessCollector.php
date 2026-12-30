@@ -17,6 +17,7 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\InClassMethodNode;
 use PHPStan\Reflection\ClassReflection;
+use PHPStan\Reflection\MethodReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\Type;
@@ -31,9 +32,11 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
+use ShipMonk\PHPStan\DeadCode\Visitor\ConstructorArgumentVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyHookBackingValueVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyWriteVisitor;
 use function array_map;
+use function count;
 use function current;
 use function str_starts_with;
 use function strtolower;
@@ -112,6 +115,7 @@ final class PropertyAccessCollector implements Collector
     {
         $propertyNames = $this->getPropertyNames($node, $scope);
         $callerType = $scope->getType($node->var);
+        $copiedTo = $accessType === AccessType::READ ? $this->getCopyTarget($node, $scope) : null;
 
         foreach ($propertyNames as $propertyName) {
             $callsHook = !$this->isSelfReferenceInPropertyHook($node, $scope, $propertyName);
@@ -123,6 +127,7 @@ final class PropertyAccessCollector implements Collector
                         $propertyRef,
                         $accessType,
                         $callsHook,
+                        $copiedTo !== null && $this->isPropertyWithoutHook($propertyRef) ? $copiedTo : null,
                     ),
                     $node,
                     $scope,
@@ -276,6 +281,86 @@ final class PropertyAccessCollector implements Collector
         }
 
         return $function->isMethodOrPropertyHook() && $function->getHookedPropertyName() === $propertyName;
+    }
+
+    /**
+     * new Foo($object->prop) copies the value to a promoted property, no other code consumes it
+     *
+     * @return ClassPropertyRef<string, string>|null
+     */
+    private function getCopyTarget(
+        PropertyFetch $fetch,
+        Scope $scope,
+    ): ?ClassPropertyRef
+    {
+        $instantiatedClass = $fetch->getAttribute(ConstructorArgumentVisitor::INSTANTIATED_CLASS);
+
+        if (!$instantiatedClass instanceof Name) {
+            return null;
+        }
+
+        $callStack = $scope->getFunctionCallStackWithParameters();
+        [$constructor, $parameter] = $callStack[count($callStack) - 1] ?? [null, null];
+
+        if (!$constructor instanceof MethodReflection || $parameter === null) {
+            return null;
+        }
+
+        $constructorClass = $constructor->getDeclaringClass();
+        $propertyName = $parameter->getName();
+
+        if (!$this->isPromotedByValue($constructorClass, $propertyName)) {
+            return null;
+        }
+
+        $propertyRef = new ClassPropertyRef($constructorClass->getName(), $propertyName, possibleDescendant: false);
+        $instantiatedPropertyRef = $propertyRef->withKnownClass($scope->resolveName($instantiatedClass)); // child class can redeclare the property
+
+        return $this->isPropertyWithoutHook($instantiatedPropertyRef, $constructorClass->getName())
+            ? $propertyRef
+            : null;
+    }
+
+    private function isPromotedByValue(
+        ClassReflection $classReflection,
+        string $propertyName,
+    ): bool
+    {
+        foreach ($classReflection->getNativeReflection()->getConstructor()?->getParameters() ?? [] as $parameter) {
+            if ($parameter->getName() === $propertyName) {
+                return $parameter->isPromoted() && !$parameter->isPassedByReference();
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param ClassPropertyRef<string|null, string|null> $propertyRef
+     */
+    private function isPropertyWithoutHook(
+        ClassPropertyRef $propertyRef,
+        ?string $declaringClassName = null,
+    ): bool
+    {
+        $className = $propertyRef->getClassName();
+        $propertyName = $propertyRef->getMemberName();
+
+        if ($className === null || $propertyName === null || !$this->reflectionProvider->hasClass($className)) {
+            return false;
+        }
+
+        $classReflection = $this->reflectionProvider->getClass($className);
+
+        if (!$classReflection->hasNativeProperty($propertyName)) {
+            return false;
+        }
+
+        $property = $classReflection->getNativeProperty($propertyName);
+
+        return !$property->hasHook('get')
+            && !$property->hasHook('set')
+            && ($declaringClassName === null || $property->getDeclaringClass()->getName() === $declaringClassName);
     }
 
     private function registerForeachTargetWrites(

@@ -16,6 +16,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Output\OutputEnhancer;
 use ShipMonk\PHPStan\DeadCode\Output\TextUtils;
@@ -315,6 +316,8 @@ final class DebugUsagePrinter
 
                 if ($this->allUsagesExcluded($debugMember['usages'])) {
                     $output->writeLineFormatted('| all usages are excluded');
+                } elseif ($this->hasCopyUsage($debugMember['usages'])) {
+                    $output->writeLineFormatted('| all usages originate in unused code or copy the value to a property that is never read');
                 } else {
                     $output->writeLineFormatted('| all usages originate in unused code');
                 }
@@ -325,8 +328,13 @@ final class DebugUsagePrinter
                 $output->writeLineFormatted(sprintf("|\n| <fg=green>Found %d usage%s:</>", count($debugMember['usages']), $plural));
 
                 foreach ($debugMember['usages'] as $collectedUsage) {
-                    $origin = $collectedUsage->getUsage()->getOrigin();
-                    $output->writeFormatted(sprintf('|  • <fg=white>%s</>', $this->outputEnhancer->getOriginReference($origin)));
+                    $usage = $collectedUsage->getUsage();
+                    $copiedTo = $usage instanceof ClassPropertyUsage ? $usage->getCopiedTo() : null;
+                    $output->writeFormatted(sprintf('|  • <fg=white>%s</>', $this->outputEnhancer->getOriginReference($usage->getOrigin())));
+
+                    if ($copiedTo !== null) {
+                        $output->writeFormatted(sprintf(' - <fg=gray>copies the value to %s</>', $copiedTo->toHumanString()));
+                    }
 
                     if ($collectedUsage->isExcluded()) {
                         $output->writeFormatted(sprintf(' - <fg=yellow>excluded by %s excluder</>', $collectedUsage->getExcludedBy()));
@@ -554,6 +562,22 @@ final class DebugUsagePrinter
         }
 
         return $result;
+    }
+
+    /**
+     * @param list<CollectedUsage> $collectedUsages
+     */
+    private function hasCopyUsage(array $collectedUsages): bool
+    {
+        foreach ($collectedUsages as $collectedUsage) {
+            $usage = $collectedUsage->getUsage();
+
+            if (!$collectedUsage->isExcluded() && $usage instanceof ClassPropertyUsage && $usage->getCopiedTo() !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

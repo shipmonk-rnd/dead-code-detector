@@ -466,6 +466,64 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         self::assertSame($expectedOutput . "\n", $this->trimFgColors($actualOutput));
     }
 
+    public function testDebugUsageOfCopiedProperties(): void
+    {
+        $this->debugMembers = ['DebugPropertyCopy\Source::toRead', 'DebugPropertyCopy\Source::toNeverRead'];
+        $this->analyzeFiles([__DIR__ . '/data/debug/property-copy.php']);
+        $rule = $this->getRule();
+
+        $actualOutput = '';
+        $rule->print($this->getOutputMock($actualOutput));
+        $expectedOutput = <<<'OUTPUT'
+
+        Usage debugging information:
+
+        DebugPropertyCopy\Source::toRead reads
+        |
+        | Marked as alive at:
+        | entry data/debug/property-copy.php:34
+        |   calls DebugPropertyCopy\Source::copy:17
+        |     reads DebugPropertyCopy\Source::toRead
+        |
+        | Found 1 usage:
+        |  • data/debug/property-copy.php:17 - copies the value to DebugPropertyCopy\Target::$read
+
+
+        DebugPropertyCopy\Source::toRead writes
+        |
+        | Marked as alive at:
+        | entry data/debug/property-copy.php:34
+        |   calls DebugPropertyCopy\Source::__construct:8
+        |     writes DebugPropertyCopy\Source::toRead
+        |
+        | Found 1 usage:
+        |  • data/debug/property-copy.php:8
+
+
+        DebugPropertyCopy\Source::toNeverRead reads
+        |
+        | Dead because:
+        | all usages originate in unused code or copy the value to a property that is never read
+        |
+        | Found 1 usage:
+        |  • data/debug/property-copy.php:17 - copies the value to DebugPropertyCopy\Target::$neverRead
+
+
+        DebugPropertyCopy\Source::toNeverRead writes
+        |
+        | Marked as alive at:
+        | entry data/debug/property-copy.php:34
+        |   calls DebugPropertyCopy\Source::__construct:8
+        |     writes DebugPropertyCopy\Source::toNeverRead
+        |
+        | Found 1 usage:
+        |  • data/debug/property-copy.php:8
+
+        OUTPUT;
+
+        self::assertSame($expectedOutput . "\n", $this->trimFgColors($actualOutput));
+    }
+
     public function testDebugUsageWithDisabledAnalysis(): void
     {
         $this->detectDeadMethods = false;
@@ -940,6 +998,27 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 ],
             ],
         ];
+
+        yield 'property-copy' => [
+            __DIR__ . '/data/grouping/property-copy.php',
+            [
+                [
+                    'Property GroupingPropertyCopy\CycleA::$a is never read',
+                    8,
+                    'Thus GroupingPropertyCopy\CycleB::$b is transitively never read',
+                ],
+                [
+                    'Property GroupingPropertyCopy\Target::$neverRead is never read',
+                    36,
+                    'Thus GroupingPropertyCopy\Source::$copied is transitively never read',
+                ],
+                [
+                    'Unused GroupingPropertyCopy\DeadCaller::copy',
+                    51,
+                    'Thus GroupingPropertyCopy\DeadCaller::$value is transitively never read',
+                ],
+            ],
+        ];
     }
 
     /**
@@ -1123,6 +1202,8 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         yield 'property-promoted-hook' => [__DIR__ . '/data/properties/promoted-hook.php'];
         yield 'property-promoted-parent' => [__DIR__ . '/data/properties/promoted-parent.php'];
         yield 'property-promoted-parent-2' => [__DIR__ . '/data/properties/promoted-parent-2.php'];
+        yield 'property-promoted-copy' => [__DIR__ . '/data/properties/promoted-copy.php'];
+        yield 'property-promoted-copy-hooks' => [__DIR__ . '/data/properties/promoted-copy-hooks.php'];
         yield 'property-hooks-1' => [__DIR__ . '/data/properties/hooks-1.php'];
         yield 'property-hooks-2' => [__DIR__ . '/data/properties/hooks-2.php'];
         yield 'property-hooks-3' => [__DIR__ . '/data/properties/hooks-3.php'];

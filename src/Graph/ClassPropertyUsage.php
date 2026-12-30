@@ -22,21 +22,29 @@ final class ClassPropertyUsage extends ClassMemberUsage
     private readonly bool $callsHook;
 
     /**
+     * @var ClassPropertyRef<string, string>|null
+     */
+    private readonly ?ClassPropertyRef $copiedTo;
+
+    /**
      * @param UsageOrigin $origin The method where the read occurs
      * @param ClassPropertyRef<string|null, string|null> $access The property being read
      * @param bool $callsHook Only self-referencing property access inside a hook does not call property hook
+     * @param ClassPropertyRef<string, string>|null $copiedTo Property that receives the read value, the usage counts only when that property is read
      */
     public function __construct(
         UsageOrigin $origin,
         ClassPropertyRef $access,
         AccessType $accessType,
         bool $callsHook = true,
+        ?ClassPropertyRef $copiedTo = null,
     )
     {
         parent::__construct($origin);
         $this->access = $access;
         $this->accessType = $accessType;
         $this->callsHook = $callsHook;
+        $this->copiedTo = $copiedTo;
     }
 
     public function getMemberType(): MemberType
@@ -72,6 +80,14 @@ final class ClassPropertyUsage extends ClassMemberUsage
             ),
             $this->accessType,
         );
+    }
+
+    /**
+     * @return ClassPropertyRef<string, string>|null
+     */
+    public function getCopiedTo(): ?ClassPropertyRef
+    {
+        return $this->copiedTo;
     }
 
     public function isPropagating(): bool

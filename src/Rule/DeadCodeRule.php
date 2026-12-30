@@ -31,6 +31,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMemberUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
@@ -59,6 +60,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     public const IDENTIFIER_ENUM_CASE = 'shipmonk.deadEnumCase';
     public const IDENTIFIER_PROPERTY_NEVER_READ = 'shipmonk.deadProperty.neverRead';
     public const IDENTIFIER_PROPERTY_NEVER_WRITTEN = 'shipmonk.deadProperty.neverWritten';
+
+    private const ENTRY_POINT = '';
 
     private const UNSUPPORTED_MAGIC_METHODS = [
         '__invoke' => null,
@@ -89,7 +92,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      *      file: string,
      *      cases: array<string, array{line: int}>,
      *      constants: array<string, array{line: int}>,
-     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool}>,
+     *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, usedInConstructor: bool}>,
      *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
      *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
@@ -130,6 +133,21 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      * @var array<string, array<string, bool>>
      */
     private array $usageGraph = [];
+
+    /**
+     * Edges of the usage graph that exist only when the target property is read
+     * targetKey => [callerKey or ENTRY_POINT => [calleeKey => propagating]]
+     *
+     * @var array<string, array<string, array<string, bool>>>
+     */
+    private array $copyGraph = [];
+
+    /**
+     * Promoted properties whose parameter is used in the constructor body
+     *
+     * @var array<string, true>
+     */
+    private array $propertiesUsedInConstructor = [];
 
     public function __construct(
         private readonly DebugUsagePrinter $debugUsagePrinter,
@@ -243,8 +261,15 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 ) {
                     $accessTypes[] = AccessType::WRITE;
                 }
+                $propertyRef = new ClassPropertyRef($typeName, $propertyName, possibleDescendant: false);
+
+                if ($propertyData['usedInConstructor']) {
+                    foreach ($propertyRef->toKeys(AccessType::READ) as $propertyKey) {
+                        $this->propertiesUsedInConstructor[$propertyKey] = true;
+                    }
+                }
+
                 foreach ($accessTypes as $accessType) {
-                    $propertyRef = new ClassPropertyRef($typeName, $propertyName, possibleDescendant: false);
                     $propertyKeys = $propertyRef->toKeys($accessType);
 
                     foreach ($propertyKeys as $propertyKey) {
@@ -263,6 +288,8 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
+        $this->copyGraph = [];
+        $this->propertiesUsedInConstructor = [];
 
         return $errors;
     }
@@ -365,6 +392,14 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
                 $previousOrigin = $origin;
             }
 
+            $copyTargetKeys = $this->getCopyTargetKeys($memberUsage);
+
+            if ($copyTargetKeys !== []) {
+                $this->registerCopy($memberUsage, $copyTargetKeys, $alternativeOriginKeys, $alternativeMemberKeys, $isWhite);
+                $this->debugUsagePrinter->recordUsage($collectedUsage, $alternativeMemberKeys);
+                continue;
+            }
+
             foreach ($alternativeMemberKeys as $alternativeMemberKey) {
                 foreach ($alternativeOriginKeys as $alternativeOriginKey) {
                     $edgePropagates = $this->usageGraph[$alternativeOriginKey][$alternativeMemberKey] ?? null;
@@ -390,6 +425,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $callers[$whiteCalleeKey] = null;
             $this->markReachableAsWhite($whiteCalleeKey, $visited, $callers, true);
         }
+        $this->markCopiedToReadPropertiesAsWhite($visited, $callers);
         unset($visited, $callers);
 
         foreach ($this->blackMembers as $blackMemberKey => $blackMember) {
@@ -431,6 +467,113 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         return $errors;
+    }
+
+    /**
+     * @return list<string> Empty when the usage is not a copy, or when the copied value can be consumed
+     */
+    private function getCopyTargetKeys(ClassMemberUsage $memberUsage): array
+    {
+        $copiedTo = $memberUsage instanceof ClassPropertyUsage ? $memberUsage->getCopiedTo() : null;
+
+        if ($copiedTo === null) {
+            return [];
+        }
+
+        $targetKeys = $this->getAlternativeMemberKeys($copiedTo, AccessType::READ);
+
+        foreach ($targetKeys as $targetKey) {
+            if (isset($this->propertiesUsedInConstructor[$targetKey])) {
+                return [];
+            }
+        }
+
+        return $targetKeys;
+    }
+
+    /**
+     * @param list<string> $targetKeys
+     * @param list<string> $originKeys
+     * @param list<string> $memberKeys
+     */
+    private function registerCopy(
+        ClassMemberUsage $memberUsage,
+        array $targetKeys,
+        array $originKeys,
+        array $memberKeys,
+        bool $isEntryPoint,
+    ): void
+    {
+        foreach ($targetKeys as $targetKey) {
+            foreach ($memberKeys as $memberKey) {
+                foreach ($originKeys as $originKey) {
+                    $this->copyGraph[$targetKey][$originKey][$memberKey] = $memberUsage->isPropagating();
+
+                    if (!isset($this->usageGraph[$originKey][$memberKey])) {
+                        $this->debugUsagePrinter->recordEdgeUsage($originKey, $memberKey, $memberUsage);
+                    }
+                }
+
+                if ($isEntryPoint) {
+                    $this->copyGraph[$targetKey][self::ENTRY_POINT][$memberKey] = $memberUsage->isPropagating();
+                    $this->debugUsagePrinter->recordEntryUsage($memberKey, $memberUsage);
+                }
+            }
+        }
+    }
+
+    /**
+     * A copy is a real read only when its origin is alive and the target property is read.
+     * Each copy that becomes a real read can do the same for other copies, so this repeats until nothing changes.
+     * The remaining copies become regular edges, all of them are dead and serve only for the grouping of errors.
+     *
+     * @param array<string, bool> $visited
+     * @param array<string, string|null> $callers
+     */
+    private function markCopiedToReadPropertiesAsWhite(
+        array &$visited,
+        array &$callers,
+    ): void
+    {
+        do {
+            $changed = false;
+
+            foreach ($this->copyGraph as $targetKey => $copiesByOrigin) {
+                if (!isset($visited[$targetKey])) {
+                    continue;
+                }
+
+                foreach ($copiesByOrigin as $originKey => $memberKeys) {
+                    if ($originKey !== self::ENTRY_POINT && ($visited[$originKey] ?? false) === false) {
+                        continue;
+                    }
+
+                    unset($this->copyGraph[$targetKey][$originKey]);
+                    $changed = true;
+
+                    foreach ($memberKeys as $memberKey => $shouldPropagate) {
+                        if (isset($visited[$memberKey]) && ($visited[$memberKey] || !$shouldPropagate)) {
+                            continue;
+                        }
+
+                        $callers[$memberKey] = $originKey === self::ENTRY_POINT ? null : $originKey;
+                        $this->markReachableAsWhite($memberKey, $visited, $callers, $shouldPropagate);
+                    }
+                }
+            }
+        } while ($changed);
+
+        foreach ($this->copyGraph as $targetKey => $copiesByOrigin) {
+            foreach ($copiesByOrigin as $originKey => $memberKeys) {
+                foreach ($memberKeys as $memberKey => $shouldPropagate) {
+                    $this->usageGraph[$targetKey][$memberKey] ??= $shouldPropagate;
+
+                    if ($originKey !== self::ENTRY_POINT) {
+                        $this->usageGraph[$originKey][$memberKey] ??= $shouldPropagate;
+                    }
+                }
+            }
+        }
     }
 
     /**
