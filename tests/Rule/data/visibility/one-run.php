@@ -65,17 +65,17 @@ class Derived extends Base {
 }
 
 class CaseParent {
-    public function Mixed(): int { // error: Method VisibilityOneRun\CaseParent::Mixed has useless public visibility (can be protected)
+    public function Cased(): int { // error: Method VisibilityOneRun\CaseParent::Cased has useless public visibility (can be protected)
         return 1;
     }
 
     public function run(): int { // no error - used externally
-        return $this->mixed();
+        return $this->cased();
     }
 }
 
 class CaseChild extends CaseParent {
-    public function mixed(): int { // error: Method VisibilityOneRun\CaseChild::mixed has useless public visibility (can be protected)
+    public function cased(): int { // error: Method VisibilityOneRun\CaseChild::cased has useless public visibility (can be protected)
         return 2;
     }
 }

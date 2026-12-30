@@ -15,7 +15,7 @@ class Service {
         return $this->transitivelyDead();
     }
 
-    public function transitivelyDead(): int { // no visibility error - it is in the tip of the dead method above
+    public function transitivelyDead(): int { // error: Unused VisibilityDead\Service::transitivelyDead
         return 2;
     }
 }
