@@ -133,13 +133,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     private array $usageGraph = [];
 
     /**
-     * memberKey => the widest access level of all usages (public when a usage comes from an unrelated class)
-     *
-     * @var array<string, Visibility::*>
-     */
-    private array $widestAccess = [];
-
-    /**
      * cacheKey => [memberKey => [class that holds the member => true when a descendant of that class can reach the member]]
      *
      * @var array<string, array<string, array<string, bool>>>
@@ -271,6 +264,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         $this->debugUsagePrinter->markAnalysedMembers($this->blackMembers);
+        $this->uselessVisibilityAnalyser->start($this->typeDefinitions, $this->traitMembers);
 
         $errors = $this->processKnownCollectedUsages($this->getKnownCollectedUsages($node));
 
@@ -279,7 +273,6 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $this->memberAlternativesCache = [];
         $this->blackMembers = [];
         $this->usageGraph = [];
-        $this->widestAccess = [];
         $this->memberHoldersCache = [];
 
         return $errors;
@@ -363,8 +356,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $trackAccess = $this->uselessVisibilityAnalyser->isEnabled();
 
         foreach ($knownCollectedUsages as $collectedUsage) {
-            if ($trackAccess) {
-                $this->recordAccess($collectedUsage); // also for excluded usages, those still need the visibility
+            if ($trackAccess) { // also for excluded usages, those still need the visibility
+                $accessedMember = $collectedUsage->getUsage();
+                $this->uselessVisibilityAnalyser->recordAccess(
+                    $collectedUsage,
+                    $this->getMemberHolders($accessedMember->getMemberRef(), $accessedMember->getAccessType()),
+                );
             }
 
             if ($collectedUsage->isExcluded()) {
@@ -453,79 +450,10 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
             $errors[] = $this->buildError($deadGroup);
         }
 
-        if ($trackAccess) {
-            $errors = [
-                ...$errors,
-                ...$this->uselessVisibilityAnalyser->analyse($this->typeDefinitions, $this->traitMembers, $this->widestAccess, $this->blackMembers),
-            ];
-        }
-
-        return $errors;
-    }
-
-    private function recordAccess(CollectedUsage $collectedUsage): void
-    {
-        $memberUsage = $collectedUsage->getUsage();
-        $minimalVisibility = $collectedUsage->getMinimalVisibility();
-        $originClass = $memberUsage->getOrigin()->getClassName();
-
-        foreach ($this->getMemberHolders($memberUsage->getMemberRef(), $memberUsage->getAccessType()) as $memberKey => $holders) {
-            $widest = $this->widestAccess[$memberKey] ?? null;
-
-            if ($widest === Visibility::PUBLIC) {
-                continue;
-            }
-
-            foreach ($holders as $holder => $inherited) {
-                $access = $minimalVisibility === Visibility::PUBLIC
-                    ? Visibility::PUBLIC
-                    : $this->getAccessLevel($originClass, $holder);
-
-                if ($inherited && $access === Visibility::PRIVATE && $memberUsage->getMemberType() === MemberType::CONSTANT) {
-                    $access = Visibility::PROTECTED; // a descendant does not inherit a private constant, so static::X fails there
-                }
-
-                if ($minimalVisibility < $access) {
-                    $access = $minimalVisibility;
-                }
-
-                if ($widest === null || $access < $widest) {
-                    $widest = $access;
-                }
-            }
-
-            if ($widest !== null) {
-                $this->widestAccess[$memberKey] = $widest;
-            }
-        }
-    }
-
-    /**
-     * The visibility that the member needs, so that code in the origin class can access it in the holder class.
-     *
-     * @return Visibility::*
-     */
-    private function getAccessLevel(
-        ?string $originClass,
-        string $holder,
-    ): int
-    {
-        if ($originClass === null || $this->isAnonymousClass($originClass)) {
-            return Visibility::PUBLIC;
-        }
-
-        if ($originClass === $holder) {
-            return Visibility::PRIVATE;
-        }
-
-        if (
-            array_key_exists($holder, $this->typeDefinitions[$originClass]['parents'] ?? [])
-            || array_key_exists($originClass, $this->typeDefinitions[$holder]['parents'] ?? [])
-        ) {
-            return Visibility::PROTECTED;
-        }
-
-        return Visibility::PUBLIC;
+        return [
+            ...$errors,
+            ...$this->uselessVisibilityAnalyser->finish($this->blackMembers),
+        ];
     }
 
     /**

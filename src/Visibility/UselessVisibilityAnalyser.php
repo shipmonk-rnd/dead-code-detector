@@ -2,6 +2,7 @@
 
 namespace ShipMonk\PHPStan\DeadCode\Visibility;
 
+use LogicException;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\RuleErrorBuilder;
@@ -14,6 +15,7 @@ use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassConstantRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassMethodRef;
 use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
+use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
 use function array_key_exists;
 use function array_keys;
@@ -87,7 +89,11 @@ final class UselessVisibilityAnalyser
      */
     private ?array $directTraitUsers = null;
 
+    private bool $started = false;
+
     /**
+     * memberKey => the widest access level of all recorded usages (public when a usage comes from an unrelated class)
+     *
      * @var array<string, Visibility::*>
      */
     private array $widestAccess = [];
@@ -120,32 +126,99 @@ final class UselessVisibilityAnalyser
     }
 
     /**
+     * Call it before the first recordAccess().
+     *
      * @param array<string, TypeDefinition> $typeDefinitions
      * @param array<value-of<MemberType>, array<string, array<string, array<string, string>>>> $traitMembers
-     * @param array<string, Visibility::*> $widestAccess memberKey => the widest access level of all usages
+     */
+    public function start(
+        array $typeDefinitions,
+        array $traitMembers,
+    ): void
+    {
+        if (!$this->isEnabled()) {
+            return;
+        }
+
+        $this->typeDefinitions = $typeDefinitions;
+        $this->traitMembers = $traitMembers;
+        $this->started = true;
+    }
+
+    /**
+     * Keeps the widest access level that the usage needs, for each member that the usage can reach.
+     *
+     * @param array<string, array<string, bool>> $holdersByKey memberKey => [class that holds the member => true when a descendant of that class can reach the member]
+     */
+    public function recordAccess(
+        CollectedUsage $collectedUsage,
+        array $holdersByKey,
+    ): void
+    {
+        if (!$this->started) {
+            throw new LogicException('Call start() first.');
+        }
+
+        $memberUsage = $collectedUsage->getUsage();
+        $minimalVisibility = $collectedUsage->getMinimalVisibility();
+        $originClass = $memberUsage->getOrigin()->getClassName();
+
+        foreach ($holdersByKey as $memberKey => $holders) {
+            $widest = $this->widestAccess[$memberKey] ?? null;
+
+            if ($widest === Visibility::PUBLIC) {
+                continue;
+            }
+
+            foreach ($holders as $holder => $inherited) {
+                $access = $minimalVisibility === Visibility::PUBLIC
+                    ? Visibility::PUBLIC
+                    : $this->getAccessLevel($originClass, $holder);
+
+                if ($inherited && $access === Visibility::PRIVATE && $memberUsage->getMemberType() === MemberType::CONSTANT) {
+                    $access = Visibility::PROTECTED; // a descendant does not inherit a private constant, so static::X fails there
+                }
+
+                if ($minimalVisibility < $access) {
+                    $access = $minimalVisibility;
+                }
+
+                if ($widest === null || $access < $widest) {
+                    $widest = $access;
+                }
+            }
+
+            if ($widest !== null) {
+                $this->widestAccess[$memberKey] = $widest;
+            }
+        }
+    }
+
+    /**
+     * Reports the members that are more visible than the recorded usages and the class hierarchy need.
+     *
      * @param array<string, mixed> $deadMemberKeys memberKey => anything
      * @return list<IdentifierRuleError>
      */
-    public function analyse(
-        array $typeDefinitions,
-        array $traitMembers,
-        array $widestAccess,
-        array $deadMemberKeys,
-    ): array
+    public function finish(array $deadMemberKeys): array
     {
-        $this->typeDefinitions = $typeDefinitions;
-        $this->traitMembers = $traitMembers;
+        if (!$this->isEnabled()) {
+            return [];
+        }
+
+        if (!$this->started) {
+            throw new LogicException('Call start() first.');
+        }
+
         $this->traitMemberHolders = null;
         $this->aliasedTraitMembers = [];
         $this->directTraitUsers = null;
-
-        $this->widestAccess = $widestAccess;
         $this->deadMemberKeys = $deadMemberKeys;
         $this->newVisibility = [];
 
         $errors = [];
 
-        foreach ($typeDefinitions as $typeName => $typeDefinition) {
+        foreach ($this->typeDefinitions as $typeName => $typeDefinition) {
             $membersByType = [
                 [MemberType::METHOD, $typeDefinition['methods']],
                 [MemberType::CONSTANT, $typeDefinition['constants']],
@@ -164,6 +237,7 @@ final class UselessVisibilityAnalyser
             }
         }
 
+        $this->started = false;
         $this->widestAccess = [];
         $this->deadMemberKeys = [];
         $this->newVisibility = [];
@@ -174,6 +248,34 @@ final class UselessVisibilityAnalyser
         $this->directTraitUsers = null;
 
         return $errors;
+    }
+
+    /**
+     * The visibility that the member needs, so that code in the origin class can access it in the holder class.
+     *
+     * @return Visibility::*
+     */
+    private function getAccessLevel(
+        ?string $originClass,
+        string $holder,
+    ): int
+    {
+        if ($originClass === null || str_starts_with($originClass, 'AnonymousClass')) {
+            return Visibility::PUBLIC; // anonymous classes are not collected (https://github.com/phpstan/phpstan/issues/8410)
+        }
+
+        if ($originClass === $holder) {
+            return Visibility::PRIVATE;
+        }
+
+        if (
+            array_key_exists($holder, $this->typeDefinitions[$originClass]['parents'] ?? [])
+            || array_key_exists($originClass, $this->typeDefinitions[$holder]['parents'] ?? [])
+        ) {
+            return Visibility::PROTECTED;
+        }
+
+        return Visibility::PUBLIC;
     }
 
     /**
