@@ -2,6 +2,7 @@
 
 namespace ShipMonk\PHPStan\DeadCode\Collector;
 
+use Closure;
 use JsonSerializable;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
@@ -22,6 +23,7 @@ use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\TypeUtils;
+use ReflectionProperty;
 use Serializable;
 use ShipMonk\PHPStan\DeadCode\Cache\UsageCacheStorage;
 use ShipMonk\PHPStan\DeadCode\Enum\AccessType;
@@ -33,6 +35,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Naming\CaseInsensitiveName;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyHookBackingValueVisitor;
 use ShipMonk\PHPStan\DeadCode\Visitor\PropertyWriteVisitor;
+use Traversable;
 use function array_map;
 use function current;
 use function str_starts_with;
@@ -91,6 +94,7 @@ final class PropertyAccessCollector implements Collector
 
         if ($node instanceof Foreach_) { // NodeScopeResolver never dispatches property fetches in foreach targets
             $this->registerForeachTargetWrites($node, $scope);
+            $this->registerForeachIteratedPropertyAccess($node, $scope);
         }
 
         if ($node instanceof ArrayCast) {
@@ -303,6 +307,27 @@ final class PropertyAccessCollector implements Collector
     }
 
     /**
+     * foreach over a non-Traversable object iterates its properties
+     */
+    private function registerForeachIteratedPropertyAccess(
+        Foreach_ $node,
+        Scope $scope,
+    ): void
+    {
+        foreach ($this->getObjectClassReflections($scope->getType($node->expr)) as $classReflection) {
+            if ($classReflection->is(Traversable::class)) {
+                continue;
+            }
+
+            $this->registerAllPropertiesAccess($classReflection, AccessType::READ, $node, $scope);
+
+            if ($node->byRef) {
+                $this->registerAllPropertiesAccess($classReflection, AccessType::WRITE, $node, $scope);
+            }
+        }
+    }
+
+    /**
      * @param list<Expr> $targets
      */
     private function flattenForeachTarget(
@@ -409,6 +434,10 @@ final class PropertyAccessCollector implements Collector
                 $this->registerJsonEncodePropertyReads($firstArgType, $node, $scope);
             }
 
+            if (CaseInsensitiveName::equals($functionName, 'http_build_query')) {
+                $this->registerHttpBuildQueryPropertyReads($firstArgType, $node, $scope);
+            }
+
             if (CaseInsensitiveName::equals($functionName, 'serialize')) {
                 $this->registerSerializePropertyReads($firstArgType, $node, $scope);
             }
@@ -490,20 +519,30 @@ final class PropertyAccessCollector implements Collector
     ): void
     {
         foreach ($this->getObjectClassReflections($type) as $classReflection) {
-            $this->registerUsage(
-                new ClassPropertyUsage(
-                    UsageOrigin::createRegular($node, $scope),
-                    new ClassPropertyRef(
-                        $classReflection->getName(),
-                        null,
-                        possibleDescendant: !$classReflection->isFinalByKeyword(),
-                    ),
-                    AccessType::READ,
-                ),
-                $node,
-                $scope,
-            );
+            $this->registerAllPropertiesAccess($classReflection, AccessType::READ, $node, $scope);
         }
+    }
+
+    private function registerAllPropertiesAccess(
+        ClassReflection $classReflection,
+        AccessType $accessType,
+        Node $node,
+        Scope $scope,
+    ): void
+    {
+        $this->registerUsage(
+            new ClassPropertyUsage(
+                UsageOrigin::createRegular($node, $scope),
+                new ClassPropertyRef(
+                    $classReflection->getName(),
+                    null,
+                    possibleDescendant: !$classReflection->isFinalByKeyword(),
+                ),
+                $accessType,
+            ),
+            $node,
+            $scope,
+        );
     }
 
     /**
@@ -516,66 +555,32 @@ final class PropertyAccessCollector implements Collector
         Scope $scope,
     ): void
     {
-        $visited = [];
-
-        foreach ($this->getObjectClassReflections($type) as $classReflection) {
-            $this->registerJsonEncodePropertyReadsRecursive($classReflection, $node, $scope, $visited);
-        }
+        $this->registerNestedPropertyReads(
+            $type,
+            $node,
+            $scope,
+            skipClass: static fn (ClassReflection $classReflection): bool => $classReflection->implementsInterface(JsonSerializable::class),
+            skipProperty: static fn (ReflectionProperty $property): bool => !$property->isPublic(),
+        );
     }
 
     /**
-     * @param array<string, true> $visited
+     * http_build_query() reads properties accessible from the calling scope,
+     * recursively for nested object properties. It ignores JsonSerializable and Traversable.
      */
-    private function registerJsonEncodePropertyReadsRecursive(
-        ClassReflection $classReflection,
+    private function registerHttpBuildQueryPropertyReads(
+        Type $type,
         Node $node,
         Scope $scope,
-        array &$visited,
     ): void
     {
-        if ($classReflection->implementsInterface(JsonSerializable::class)) {
-            return;
-        }
-
-        $className = $classReflection->getName();
-
-        if (isset($visited[$className])) {
-            return;
-        }
-
-        $visited[$className] = true;
-
-        $this->registerUsage(
-            new ClassPropertyUsage(
-                UsageOrigin::createRegular($node, $scope),
-                new ClassPropertyRef(
-                    $className,
-                    null,
-                    possibleDescendant: !$classReflection->isFinalByKeyword(),
-                ),
-                AccessType::READ,
-            ),
+        $this->registerNestedPropertyReads(
+            $type,
             $node,
             $scope,
+            skipClass: null,
+            skipProperty: static fn (ReflectionProperty $property): bool => !$property->isPublic() && !$scope->isInClass(),
         );
-
-        foreach ($classReflection->getNativeReflection()->getProperties() as $property) {
-            if (!$property->isPublic() || $property->isStatic()) {
-                continue;
-            }
-
-            $propertyReflection = $classReflection->getNativeProperty($property->getName());
-
-            foreach ($propertyReflection->getReadableType()->getReferencedClasses() as $nestedClassName) {
-                $nestedClassReflection = $this->resolveClassForRecursion($nestedClassName);
-
-                if ($nestedClassReflection === null) {
-                    continue;
-                }
-
-                $this->registerJsonEncodePropertyReadsRecursive($nestedClassReflection, $node, $scope, $visited);
-            }
-        }
     }
 
     /**
@@ -590,24 +595,49 @@ final class PropertyAccessCollector implements Collector
         Scope $scope,
     ): void
     {
+        $this->registerNestedPropertyReads(
+            $type,
+            $node,
+            $scope,
+            skipClass: $this->hasCustomSerializationLogic(...),
+            skipProperty: null,
+        );
+    }
+
+    /**
+     * @param (Closure(ClassReflection): bool)|null $skipClass
+     * @param (Closure(ReflectionProperty): bool)|null $skipProperty
+     */
+    private function registerNestedPropertyReads(
+        Type $type,
+        Node $node,
+        Scope $scope,
+        ?Closure $skipClass,
+        ?Closure $skipProperty,
+    ): void
+    {
         $visited = [];
 
         foreach ($this->getObjectClassReflections($type) as $classReflection) {
-            $this->registerSerializePropertyReadsRecursive($classReflection, $node, $scope, $visited);
+            $this->registerNestedPropertyReadsOfClass($classReflection, $node, $scope, $skipClass, $skipProperty, $visited);
         }
     }
 
     /**
+     * @param (Closure(ClassReflection): bool)|null $skipClass
+     * @param (Closure(ReflectionProperty): bool)|null $skipProperty
      * @param array<string, true> $visited
      */
-    private function registerSerializePropertyReadsRecursive(
+    private function registerNestedPropertyReadsOfClass(
         ClassReflection $classReflection,
         Node $node,
         Scope $scope,
+        ?Closure $skipClass,
+        ?Closure $skipProperty,
         array &$visited,
     ): void
     {
-        if ($this->hasCustomSerializationLogic($classReflection)) {
+        if ($skipClass !== null && $skipClass($classReflection)) {
             return;
         }
 
@@ -619,22 +649,10 @@ final class PropertyAccessCollector implements Collector
 
         $visited[$className] = true;
 
-        $this->registerUsage(
-            new ClassPropertyUsage(
-                UsageOrigin::createRegular($node, $scope),
-                new ClassPropertyRef(
-                    $className,
-                    null,
-                    possibleDescendant: !$classReflection->isFinalByKeyword(),
-                ),
-                AccessType::READ,
-            ),
-            $node,
-            $scope,
-        );
+        $this->registerAllPropertiesAccess($classReflection, AccessType::READ, $node, $scope);
 
         foreach ($classReflection->getNativeReflection()->getProperties() as $property) {
-            if ($property->isStatic()) {
+            if ($property->isStatic() || ($skipProperty !== null && $skipProperty($property))) {
                 continue;
             }
 
@@ -647,7 +665,7 @@ final class PropertyAccessCollector implements Collector
                     continue;
                 }
 
-                $this->registerSerializePropertyReadsRecursive($nestedClassReflection, $node, $scope, $visited);
+                $this->registerNestedPropertyReadsOfClass($nestedClassReflection, $node, $scope, $skipClass, $skipProperty, $visited);
             }
         }
     }
