@@ -38,7 +38,7 @@ use function is_string;
  *       properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, visibility: int-mask-of<Visibility::*>, asymmetric: bool}>,
  *       methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
  *       parents: array<string, null>,
- *       traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
+ *       traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}>,
  *       interfaces: array<string, null>,
  *  }>
  */
@@ -66,7 +66,7 @@ final class ClassDefinitionCollector implements Collector
      *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, visibility: int-mask-of<Visibility::*>, asymmetric: bool}>,
      *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
-     *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
+     *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}>,
      *      interfaces: array<string, null>,
      * }|null
      */
@@ -178,7 +178,7 @@ final class ClassDefinitionCollector implements Collector
     }
 
     /**
-     * @return array<string, array{excluded?: list<string>, aliases?: array<string, string>}>
+     * @return array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}>
      */
     private function getTraits(ClassLike $node): array
     {
@@ -193,6 +193,15 @@ final class ClassDefinitionCollector implements Collector
                 if ($adaptation instanceof Precedence) {
                     foreach ($adaptation->insteadof as $insteadof) {
                         $traits[$insteadof->toString()]['excluded'][] = $adaptation->method->toString();
+                    }
+                }
+
+                if ($adaptation instanceof Alias && $adaptation->newName === null && $adaptation->newModifier !== null) {
+                    // "foo as protected": the use statement sets the visibility of the method in this class
+                    $targetTraits = $adaptation->trait === null ? $traitUse->traits : [$adaptation->trait];
+
+                    foreach ($targetTraits as $trait) {
+                        $traits[$trait->toString()]['visibilityChanged'][] = $adaptation->method->toString();
                     }
                 }
 

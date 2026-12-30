@@ -40,7 +40,7 @@ use function strcasecmp;
  *      properties: array<string, MemberDefinition>,
  *      methods: array<string, MemberDefinition>,
  *      parents: array<string, null>,
- *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
+ *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}>,
  *      interfaces: array<string, null>,
  *      ...
  * }
@@ -510,6 +510,14 @@ final class UselessVisibilityAnalyser
         }
 
         if ($memberType === MemberType::METHOD) {
+            foreach ($this->getTraitUsers($traitName) as $user) {
+                foreach ($this->typeDefinitions[$user]['traits'][$traitName]['visibilityChanged'] ?? [] as $changedMethod) {
+                    if (strcasecmp($changedMethod, $memberName) === 0) {
+                        return true; // "foo as protected" in the use statement
+                    }
+                }
+            }
+
             return false;
         }
 

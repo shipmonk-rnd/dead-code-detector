@@ -93,7 +93,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
      *      properties: array<string, array{line: int, default: bool, virtual: bool, setHook: bool, visibility: int-mask-of<Visibility::*>, asymmetric: bool}>,
      *      methods: array<string, array{line: int, params: int, abstract: bool, visibility: int-mask-of<Visibility::*>}>,
      *      parents: array<string, null>,
-     *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>}>,
+     *      traits: array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}>,
      *      interfaces: array<string, null>
      * }>
      */
@@ -586,7 +586,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param array<string, array{excluded?: list<string>, aliases?: array<string, string>}> $usedTraits
+     * @param array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}> $usedTraits
      * @param list<string> $overriddenMethods
      */
     private function fillTraitMethodUsages(
@@ -638,7 +638,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param array<string, array{excluded?: list<string>, aliases?: array<string, string>}> $usedTraits
+     * @param array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}> $usedTraits
      * @param list<string> $overriddenConstants
      */
     private function fillTraitConstantUsages(
@@ -666,7 +666,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @param array<string, array{excluded?: list<string>, aliases?: array<string, string>}> $usedTraits
+     * @param array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}> $usedTraits
      * @param list<string> $overriddenProperties
      */
     private function fillTraitPropertyUsages(
@@ -1270,7 +1270,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
     }
 
     /**
-     * @return array<string, array{excluded?: list<string>, aliases?: array<string, string>}>
+     * @return array<string, array{excluded?: list<string>, aliases?: array<string, string>, visibilityChanged?: list<string>}>
      */
     private function getTraitUsages(string $typeName): array
     {
