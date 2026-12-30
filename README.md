@@ -55,6 +55,24 @@ parameters:
                 neverWritten: true
 ```
 
+## Too wide visibility:
+Members that are more visible than their usages need can be reported too. This detection is disabled by default:
+
+```neon
+parameters:
+    shipmonkDeadCode:
+        detect:
+            tooWideVisibility:
+                methods: true
+                constants: true
+                properties: true
+```
+
+- A member can be private when only its own class uses it, and protected when only its class hierarchy uses it
+- Usages reported by [usage providers](#customization) always need public visibility, because a framework makes the call
+- Usages [excluded in tests](#excluding-usages-in-tests) still count: a test that calls a method needs it visible
+- Dead members are reported only as dead
+
 ## Supported libraries:
 
 #### Symfony:
@@ -550,7 +568,6 @@ If you set up `editorUrl` [parameter](https://phpstan.org/user-guide/output-form
 ## Future scope:
 - Dead class detection
 - Dead parameters detection
-- Useless public/protected visibility
 
 ## Contributing
 - Check your code by `composer check`
