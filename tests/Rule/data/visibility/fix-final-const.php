@@ -3,8 +3,8 @@
 namespace VisibilityFixFinalConst;
 
 class FixFinalConst {
-    final public const FINAL_TO_PRIVATE = 1; // error: Constant VisibilityFixFinalConst\FixFinalConst::FINAL_TO_PRIVATE has useless public visibility (can be private)
-    final protected const FINAL_PROTECTED_TO_PRIVATE = 2; // error: Constant VisibilityFixFinalConst\FixFinalConst::FINAL_PROTECTED_TO_PRIVATE has useless protected visibility (can be private)
+    final public const FINAL_TO_PRIVATE = 1; // error: Constant VisibilityFixFinalConst\FixFinalConst::FINAL_TO_PRIVATE is used only in its class, it can be private
+    final protected const FINAL_PROTECTED_TO_PRIVATE = 2; // error: Constant VisibilityFixFinalConst\FixFinalConst::FINAL_PROTECTED_TO_PRIVATE is used only in its class, it can be private
 
     public function entry(): void { // no error - used externally
         echo self::FINAL_TO_PRIVATE;
@@ -13,7 +13,7 @@ class FixFinalConst {
 }
 
 class FixFinalConstParent {
-    final public const FINAL_TO_PROTECTED = 1; // error: Constant VisibilityFixFinalConst\FixFinalConstParent::FINAL_TO_PROTECTED has useless public visibility (can be protected)
+    final public const FINAL_TO_PROTECTED = 1; // error: Constant VisibilityFixFinalConst\FixFinalConstParent::FINAL_TO_PROTECTED is used only in its class hierarchy, it can be protected
 
     public function entry(): void { // no error - used externally
     }

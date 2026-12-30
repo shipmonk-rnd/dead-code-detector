@@ -4,9 +4,9 @@ namespace VisibilityLateStaticBinding;
 
 class Monitor {
     protected const LIMIT = 1; // no error - a descendant does not inherit a private constant, static::LIMIT fails there
-    protected const SELF_LIMIT = 2; // error: Constant VisibilityLateStaticBinding\Monitor::SELF_LIMIT has useless protected visibility (can be private)
+    protected const SELF_LIMIT = 2; // error: Constant VisibilityLateStaticBinding\Monitor::SELF_LIMIT is used only in its class, it can be private
     protected static int $counter = 0; // no error - static:: access in a class that is not final
-    protected static int $selfCounter = 0; // error: Property VisibilityLateStaticBinding\Monitor::$selfCounter has useless protected visibility (can be private)
+    protected static int $selfCounter = 0; // error: Property VisibilityLateStaticBinding\Monitor::$selfCounter is used only in its class, it can be private
 
     public function run(): int { // no error - used externally
         return static::LIMIT + self::SELF_LIMIT + static::$counter + self::$selfCounter + static::helper() + self::selfHelper() + $this->instanceHelper();
@@ -16,11 +16,11 @@ class Monitor {
         return 1;
     }
 
-    protected static function selfHelper(): int { // error: Method VisibilityLateStaticBinding\Monitor::selfHelper has useless protected visibility (can be private)
+    protected static function selfHelper(): int { // error: Method VisibilityLateStaticBinding\Monitor::selfHelper() is used only in its class, it can be private
         return 1;
     }
 
-    protected function instanceHelper(): int { // error: Method VisibilityLateStaticBinding\Monitor::instanceHelper has useless protected visibility (can be private)
+    protected function instanceHelper(): int { // error: Method VisibilityLateStaticBinding\Monitor::instanceHelper() is used only in its class, it can be private
         return 1;
     }
 }
@@ -29,13 +29,13 @@ class InotifyMonitor extends Monitor {
 }
 
 final class FinalMonitor {
-    public const LIMIT = 1; // error: Constant VisibilityLateStaticBinding\FinalMonitor::LIMIT has useless public visibility (can be private)
+    public const LIMIT = 1; // error: Constant VisibilityLateStaticBinding\FinalMonitor::LIMIT is used only in its class, it can be private
 
     public function run(): int { // no error - used externally
         return static::LIMIT + static::helper();
     }
 
-    public static function helper(): int { // error: Method VisibilityLateStaticBinding\FinalMonitor::helper has useless public visibility (can be private)
+    public static function helper(): int { // error: Method VisibilityLateStaticBinding\FinalMonitor::helper() is used only in its class, it can be private
         return 1;
     }
 }

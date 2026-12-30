@@ -7,7 +7,7 @@ class Service {
         return $this->alive();
     }
 
-    public function alive(): int { // error: Method VisibilityDead\Service::alive has useless public visibility (can be private)
+    public function alive(): int { // error: Method VisibilityDead\Service::alive() is used only in its class, it can be private
         return 1;
     }
 

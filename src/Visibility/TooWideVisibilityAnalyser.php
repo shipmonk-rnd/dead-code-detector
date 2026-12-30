@@ -47,12 +47,12 @@ use function strcasecmp;
  *      ...
  * }
  */
-final class UselessVisibilityAnalyser
+final class TooWideVisibilityAnalyser
 {
 
-    public const IDENTIFIER_METHOD = 'shipmonk.uselessVisibility.method';
-    public const IDENTIFIER_CONSTANT = 'shipmonk.uselessVisibility.constant';
-    public const IDENTIFIER_PROPERTY = 'shipmonk.uselessVisibility.property';
+    public const IDENTIFIER_METHOD = 'shipmonk.tooWideVisibility.method';
+    public const IDENTIFIER_CONSTANT = 'shipmonk.tooWideVisibility.constant';
+    public const IDENTIFIER_PROPERTY = 'shipmonk.tooWideVisibility.property';
 
     private const NO_FLOOR = Visibility::PRIVATE;
 
@@ -231,7 +231,7 @@ final class UselessVisibilityAnalyser
                     $new = $this->getNewVisibility($typeName, $memberType, $memberName, $memberData);
 
                     if ($this->isStricter($new, $declared)) {
-                        $errors[] = $this->buildError($typeName, $memberType, $memberName, $declared, $new, $typeDefinition['file'], $memberData['line']);
+                        $errors[] = $this->buildError($typeName, $memberType, $memberName, $new, $typeDefinition['file'], $memberData['line']);
                     }
                 }
             }
@@ -795,29 +795,34 @@ final class UselessVisibilityAnalyser
     }
 
     /**
-     * @param Visibility::* $declared
      * @param Visibility::* $required
      */
     private function buildError(
         string $typeName,
         MemberType $memberType,
         string $memberName,
-        int $declared,
         int $required,
         string $file,
         int $line,
     ): IdentifierRuleError
     {
         [$kindName, $memberHuman, $identifier] = match ($memberType) {
-            MemberType::METHOD => ['Method', "{$typeName}::{$memberName}", self::IDENTIFIER_METHOD],
+            MemberType::METHOD => ['Method', "{$typeName}::{$memberName}()", self::IDENTIFIER_METHOD],
             MemberType::CONSTANT => ['Constant', "{$typeName}::{$memberName}", self::IDENTIFIER_CONSTANT],
             MemberType::PROPERTY => ['Property', "{$typeName}::\${$memberName}", self::IDENTIFIER_PROPERTY],
         };
 
-        $declaredLabel = $this->getLabel($declared);
+        $typeKind = $this->typeDefinitions[$typeName]['kind'] ?? null;
+        $usedOnlyIn = match (true) {
+            $typeKind === ClassLikeKind::TRAIT->value && $required === Visibility::PRIVATE => 'in classes that use the trait',
+            $typeKind === ClassLikeKind::TRAIT->value => 'in the hierarchy of classes that use the trait',
+            $typeKind === ClassLikeKind::ENUM->value => 'in its enum',
+            $required === Visibility::PRIVATE => 'in its class',
+            default => 'in its class hierarchy',
+        };
         $requiredLabel = $this->getLabel($required);
 
-        return RuleErrorBuilder::message("{$kindName} {$memberHuman} has useless {$declaredLabel} visibility (can be {$requiredLabel})")
+        return RuleErrorBuilder::message("{$kindName} {$memberHuman} is used only {$usedOnlyIn}, it can be {$requiredLabel}")
             ->file($file)
             ->line($line)
             ->identifier($identifier)

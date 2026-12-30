@@ -15,11 +15,11 @@ trait TraitWithSameProperty {
     protected ?int $section = null; // no error — can't be private, parent class of host defines it as protected
     protected ?int $level = null; // no error — same reason
 
-    public function getSection(): int { // error: Method VisibilityTraitPropertyParentConflict\TraitWithSameProperty::getSection has useless public visibility (can be private)
+    public function getSection(): int { // error: Method VisibilityTraitPropertyParentConflict\TraitWithSameProperty::getSection() is used only in classes that use the trait, it can be private
         return $this->section ?? 0;
     }
 
-    public function getLevel(): int { // error: Method VisibilityTraitPropertyParentConflict\TraitWithSameProperty::getLevel has useless public visibility (can be private)
+    public function getLevel(): int { // error: Method VisibilityTraitPropertyParentConflict\TraitWithSameProperty::getLevel() is used only in classes that use the trait, it can be private
         return $this->level ?? 0;
     }
 }

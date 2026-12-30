@@ -15,7 +15,7 @@ interface InterfaceB {
 class Diamond implements InterfaceA, InterfaceB {
     public function shared(): void {} // no error - implements interface members, must be public
 
-    public function ownMethod(): void {} // error: Method VisibilityDiamond\Diamond::ownMethod has useless public visibility (can be private)
+    public function ownMethod(): void {} // error: Method VisibilityDiamond\Diamond::ownMethod() is used only in its class, it can be private
 
     public function entry(): void {
         $this->ownMethod();
@@ -34,7 +34,7 @@ interface ExtendedInterface extends BaseInterface {
 class Implementor implements ExtendedInterface {
     public function base(): void {} // no error - implements interface
     public function extended(): void {} // no error - implements interface
-    public function own(): void {} // error: Method VisibilityDiamond\Implementor::own has useless public visibility (can be private)
+    public function own(): void {} // error: Method VisibilityDiamond\Implementor::own() is used only in its class, it can be private
 
     public function entry(): void {
         $this->own();

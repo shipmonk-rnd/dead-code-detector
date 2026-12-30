@@ -252,11 +252,11 @@ services:
             memberUsageExcluders: tagged(shipmonk.deadCode.memberUsageExcluder)
 
     -
-        class: ShipMonk\PHPStan\DeadCode\Visibility\UselessVisibilityAnalyser
+        class: ShipMonk\PHPStan\DeadCode\Visibility\TooWideVisibilityAnalyser
         arguments:
-            detectMethods: %shipmonkDeadCode.detect.uselessVisibility.methods%
-            detectConstants: %shipmonkDeadCode.detect.uselessVisibility.constants%
-            detectProperties: %shipmonkDeadCode.detect.uselessVisibility.properties%
+            detectMethods: %shipmonkDeadCode.detect.tooWideVisibility.methods%
+            detectConstants: %shipmonkDeadCode.detect.tooWideVisibility.constants%
+            detectProperties: %shipmonkDeadCode.detect.tooWideVisibility.properties%
 
     -
         class: ShipMonk\PHPStan\DeadCode\Rule\DeadCodeRule
@@ -298,7 +298,7 @@ parameters:
             deadProperties:
                 neverRead: true
                 neverWritten: true
-            uselessVisibility:
+            tooWideVisibility:
                 methods: false
                 constants: false
                 properties: false
@@ -384,7 +384,7 @@ parametersSchema:
                 neverRead: bool()
                 neverWritten: bool()
             ])
-            uselessVisibility: structure([
+            tooWideVisibility: structure([
                 methods: bool()
                 constants: bool()
                 properties: bool()

@@ -7,7 +7,7 @@ namespace VisibilityAbstractHierarchy;
 abstract class AbstractBase {
     abstract public function abstractPublic(): void; // no error - abstract in non-trait, interface-like
 
-    public function concreteOnlySelf(): void {} // error: Method VisibilityAbstractHierarchy\AbstractBase::concreteOnlySelf has useless public visibility (can be private)
+    public function concreteOnlySelf(): void {} // error: Method VisibilityAbstractHierarchy\AbstractBase::concreteOnlySelf() is used only in its class, it can be private
 
     public function entry(): void {
         $this->concreteOnlySelf();
@@ -30,7 +30,7 @@ abstract class TopAbstract {
 
 abstract class MiddleAbstract extends TopAbstract {
     // does not implement chain()
-    public function middleMethod(): void {} // error: Method VisibilityAbstractHierarchy\MiddleAbstract::middleMethod has useless public visibility (can be protected)
+    public function middleMethod(): void {} // error: Method VisibilityAbstractHierarchy\MiddleAbstract::middleMethod() is used only in its class hierarchy, it can be protected
 }
 
 class Bottom extends MiddleAbstract {
@@ -50,7 +50,7 @@ abstract class Template {
 
     abstract protected function step(): void; // no error - abstract in non-trait
 
-    public function helperOnlySelf(): void {} // error: Method VisibilityAbstractHierarchy\Template::helperOnlySelf has useless public visibility (can be protected)
+    public function helperOnlySelf(): void {} // error: Method VisibilityAbstractHierarchy\Template::helperOnlySelf() is used only in its class hierarchy, it can be protected
 }
 
 class ConcreteTemplate extends Template {

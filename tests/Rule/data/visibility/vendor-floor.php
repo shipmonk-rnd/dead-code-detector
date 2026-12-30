@@ -9,7 +9,7 @@ class MyException extends \Exception {
         return $this->message . $this->line();
     }
 
-    protected function line(): string { // error: Method VisibilityVendorFloor\MyException::line has useless protected visibility (can be private)
+    protected function line(): string { // error: Method VisibilityVendorFloor\MyException::line() is used only in its class, it can be private
         return (string) $this->getLine();
     }
 }
@@ -19,7 +19,7 @@ function test(): void {
 }
 
 class MyIterator extends \ArrayIterator {
-    protected function helper(): int { // error: Method VisibilityVendorFloor\MyIterator::helper has useless protected visibility (can be private)
+    protected function helper(): int { // error: Method VisibilityVendorFloor\MyIterator::helper() is used only in its class, it can be private
         return 1;
     }
 

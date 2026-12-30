@@ -5,7 +5,7 @@ namespace VisibilityTraitConstsProp;
 // Trait providing constants
 
 trait ConstTrait {
-    public const TRAIT_CONST_SELF = 1; // error: Constant VisibilityTraitConstsProp\ConstTrait::TRAIT_CONST_SELF has useless public visibility (can be private)
+    public const TRAIT_CONST_SELF = 1; // error: Constant VisibilityTraitConstsProp\ConstTrait::TRAIT_CONST_SELF is used only in classes that use the trait, it can be private
     public const TRAIT_CONST_EXTERNAL = 2; // no error - used externally
 }
 
@@ -20,7 +20,7 @@ class ConstHost {
 // Trait providing properties
 
 trait PropTrait {
-    public string $traitPropSelf = ''; // error: Property VisibilityTraitConstsProp\PropTrait::$traitPropSelf has useless public visibility (can be private)
+    public string $traitPropSelf = ''; // error: Property VisibilityTraitConstsProp\PropTrait::$traitPropSelf is used only in classes that use the trait, it can be private
     public string $traitPropExternal = ''; // no error - used externally
 }
 
@@ -35,7 +35,7 @@ class PropHost {
 // Trait constant used via hierarchy of host
 
 trait HierarchyConstTrait {
-    public const HC = 1; // error: Constant VisibilityTraitConstsProp\HierarchyConstTrait::HC has useless public visibility (can be protected)
+    public const HC = 1; // error: Constant VisibilityTraitConstsProp\HierarchyConstTrait::HC is used only in the hierarchy of classes that use the trait, it can be protected
 }
 
 class HierarchyHost {

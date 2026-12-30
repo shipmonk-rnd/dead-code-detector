@@ -21,7 +21,7 @@ class ChildB extends Parent_ {
 // Parent method only used within hierarchy by children
 
 class HierarchyOnly {
-    public function onlyChildren(): void {} // error: Method VisibilitySiblings\HierarchyOnly::onlyChildren has useless public visibility (can be protected)
+    public function onlyChildren(): void {} // error: Method VisibilitySiblings\HierarchyOnly::onlyChildren() is used only in its class hierarchy, it can be protected
 }
 
 class SiblingA extends HierarchyOnly {

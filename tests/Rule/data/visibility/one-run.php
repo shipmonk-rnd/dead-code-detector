@@ -3,7 +3,7 @@
 namespace VisibilityOneRun;
 
 class GrandParent {
-    public function hook(): int { // error: Method VisibilityOneRun\GrandParent::hook has useless public visibility (can be protected)
+    public function hook(): int { // error: Method VisibilityOneRun\GrandParent::hook() is used only in its class hierarchy, it can be protected
         return 1;
     }
 
@@ -13,13 +13,13 @@ class GrandParent {
 }
 
 class Middle extends GrandParent {
-    public function hook(): int { // error: Method VisibilityOneRun\Middle::hook has useless public visibility (can be protected)
+    public function hook(): int { // error: Method VisibilityOneRun\Middle::hook() is used only in its class hierarchy, it can be protected
         return 2;
     }
 }
 
 class Child extends Middle {
-    public function hook(): int { // error: Method VisibilityOneRun\Child::hook has useless public visibility (can be protected)
+    public function hook(): int { // error: Method VisibilityOneRun\Child::hook() is used only in its class hierarchy, it can be protected
         return 3;
     }
 }
@@ -31,7 +31,7 @@ class ExternalChild extends Middle {
 }
 
 trait ConfigTrait {
-    public static function config(): int { // error: Method VisibilityOneRun\ConfigTrait::config has useless public visibility (can be protected)
+    public static function config(): int { // error: Method VisibilityOneRun\ConfigTrait::config() is used only in the hierarchy of classes that use the trait, it can be protected
         return 1;
     }
 }
@@ -45,14 +45,14 @@ class TestCase {
 }
 
 class ConcreteTest extends TestCase {
-    public static function config(): int { // error: Method VisibilityOneRun\ConcreteTest::config has useless public visibility (can be protected)
+    public static function config(): int { // error: Method VisibilityOneRun\ConcreteTest::config() is used only in its class hierarchy, it can be protected
         return 2;
     }
 }
 
 class Base {
-    public const LIMIT = 1; // error: Constant VisibilityOneRun\Base::LIMIT has useless public visibility (can be protected)
-    public int $value = 1; // error: Property VisibilityOneRun\Base::$value has useless public visibility (can be protected)
+    public const LIMIT = 1; // error: Constant VisibilityOneRun\Base::LIMIT is used only in its class hierarchy, it can be protected
+    public int $value = 1; // error: Property VisibilityOneRun\Base::$value is used only in its class hierarchy, it can be protected
 
     public function read(): int { // no error - used externally
         return static::LIMIT + $this->value;
@@ -60,12 +60,12 @@ class Base {
 }
 
 class Derived extends Base {
-    public const LIMIT = 2; // error: Constant VisibilityOneRun\Derived::LIMIT has useless public visibility (can be protected)
-    public int $value = 2; // error: Property VisibilityOneRun\Derived::$value has useless public visibility (can be protected)
+    public const LIMIT = 2; // error: Constant VisibilityOneRun\Derived::LIMIT is used only in its class hierarchy, it can be protected
+    public int $value = 2; // error: Property VisibilityOneRun\Derived::$value is used only in its class hierarchy, it can be protected
 }
 
 class CaseParent {
-    public function Cased(): int { // error: Method VisibilityOneRun\CaseParent::Cased has useless public visibility (can be protected)
+    public function Cased(): int { // error: Method VisibilityOneRun\CaseParent::Cased() is used only in its class hierarchy, it can be protected
         return 1;
     }
 
@@ -75,7 +75,7 @@ class CaseParent {
 }
 
 class CaseChild extends CaseParent {
-    public function cased(): int { // error: Method VisibilityOneRun\CaseChild::cased has useless public visibility (can be protected)
+    public function cased(): int { // error: Method VisibilityOneRun\CaseChild::cased() is used only in its class hierarchy, it can be protected
         return 2;
     }
 }
@@ -109,7 +109,7 @@ class DeadChild extends DeadParent {
         return $this->helper();
     }
 
-    public function helper(): int { // error: Method VisibilityOneRun\DeadChild::helper has useless public visibility (can be private)
+    public function helper(): int { // error: Method VisibilityOneRun\DeadChild::helper() is used only in its class, it can be private
         return 2;
     }
 

@@ -5,8 +5,8 @@ namespace VisibilityDeepHierarchy;
 // Grandparent → Parent → Child → Grandchild chain
 
 class GrandParent_ {
-    public function onlyUsedBySelf(): void {} // error: Method VisibilityDeepHierarchy\GrandParent_::onlyUsedBySelf has useless public visibility (can be private)
-    public function usedByGrandchild(): void {} // error: Method VisibilityDeepHierarchy\GrandParent_::usedByGrandchild has useless public visibility (can be protected)
+    public function onlyUsedBySelf(): void {} // error: Method VisibilityDeepHierarchy\GrandParent_::onlyUsedBySelf() is used only in its class, it can be private
+    public function usedByGrandchild(): void {} // error: Method VisibilityDeepHierarchy\GrandParent_::usedByGrandchild() is used only in its class hierarchy, it can be protected
     public function usedExternally(): void {} // no error - used externally
 
     public function entry(): void {

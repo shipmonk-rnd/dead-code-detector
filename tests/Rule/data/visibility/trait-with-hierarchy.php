@@ -5,8 +5,8 @@ namespace VisibilityTraitWithHierarchy;
 // Trait used by a class in an inheritance hierarchy
 
 trait SharedTrait {
-    public function traitMethod(): void {} // error: Method VisibilityTraitWithHierarchy\SharedTrait::traitMethod has useless public visibility (can be protected)
-    public function traitSelfOnly(): void {} // error: Method VisibilityTraitWithHierarchy\SharedTrait::traitSelfOnly has useless public visibility (can be private)
+    public function traitMethod(): void {} // error: Method VisibilityTraitWithHierarchy\SharedTrait::traitMethod() is used only in the hierarchy of classes that use the trait, it can be protected
+    public function traitSelfOnly(): void {} // error: Method VisibilityTraitWithHierarchy\SharedTrait::traitSelfOnly() is used only in classes that use the trait, it can be private
 }
 
 class Base {
@@ -46,7 +46,7 @@ trait OverriddenTrait {
 class OverridingHost {
     use OverriddenTrait;
 
-    public function overridden(): void {} // error: Method VisibilityTraitWithHierarchy\OverridingHost::overridden has useless public visibility (can be private)
+    public function overridden(): void {} // error: Method VisibilityTraitWithHierarchy\OverridingHost::overridden() is used only in its class, it can be private
 
     public function entry(): void {
         $this->overridden();

@@ -7,15 +7,15 @@ trait AssertTrait {
         return $this->selfOnly();
     }
 
-    public function selfOnly(): int { // error: Method VisibilityTraitOtherHolder\AssertTrait::selfOnly has useless public visibility (can be private)
+    public function selfOnly(): int { // error: Method VisibilityTraitOtherHolder\AssertTrait::selfOnly() is used only in classes that use the trait, it can be private
         return 1;
     }
 
-    public function calledByChildOfHolder(): int { // error: Method VisibilityTraitOtherHolder\AssertTrait::calledByChildOfHolder has useless public visibility (can be protected)
+    public function calledByChildOfHolder(): int { // error: Method VisibilityTraitOtherHolder\AssertTrait::calledByChildOfHolder() is used only in the hierarchy of classes that use the trait, it can be protected
         return 2;
     }
 
-    public static int $counter = 0; // error: Property VisibilityTraitOtherHolder\AssertTrait::$counter has useless public visibility (can be protected)
+    public static int $counter = 0; // error: Property VisibilityTraitOtherHolder\AssertTrait::$counter is used only in the hierarchy of classes that use the trait, it can be protected
 }
 
 class Browser {

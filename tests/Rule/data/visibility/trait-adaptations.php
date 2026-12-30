@@ -11,11 +11,11 @@ trait T {
         return 2;
     }
 
-    public function conflict(): int { // error: Method VisibilityTraitAdaptations\T::conflict has useless public visibility (can be private)
+    public function conflict(): int { // error: Method VisibilityTraitAdaptations\T::conflict() is used only in classes that use the trait, it can be private
         return 3;
     }
 
-    public function plain(): int { // error: Method VisibilityTraitAdaptations\T::plain has useless public visibility (can be private)
+    public function plain(): int { // error: Method VisibilityTraitAdaptations\T::plain() is used only in classes that use the trait, it can be private
         return 4;
     }
 

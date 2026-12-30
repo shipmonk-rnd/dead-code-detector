@@ -34,7 +34,7 @@ use ShipMonk\PHPStan\DeadCode\Graph\ClassPropertyRef;
 use ShipMonk\PHPStan\DeadCode\Graph\CollectedUsage;
 use ShipMonk\PHPStan\DeadCode\Graph\UsageOrigin;
 use ShipMonk\PHPStan\DeadCode\Hierarchy\ClassHierarchy;
-use ShipMonk\PHPStan\DeadCode\Visibility\UselessVisibilityAnalyser;
+use ShipMonk\PHPStan\DeadCode\Visibility\TooWideVisibilityAnalyser;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
@@ -143,7 +143,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         private readonly DebugUsagePrinter $debugUsagePrinter,
         UsageCacheStorage $usageCacheStorage,
         private readonly ClassHierarchy $classHierarchy,
-        private readonly UselessVisibilityAnalyser $uselessVisibilityAnalyser,
+        private readonly TooWideVisibilityAnalyser $tooWideVisibilityAnalyser,
         private readonly bool $detectDeadMethods,
         private readonly bool $detectDeadConstants,
         private readonly bool $detectDeadEnumCases,
@@ -264,7 +264,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         }
 
         $this->debugUsagePrinter->markAnalysedMembers($this->blackMembers);
-        $this->uselessVisibilityAnalyser->start($this->typeDefinitions, $this->traitMembers);
+        $this->tooWideVisibilityAnalyser->start($this->typeDefinitions, $this->traitMembers);
 
         $errors = $this->processKnownCollectedUsages($this->getKnownCollectedUsages($node));
 
@@ -353,12 +353,12 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
         $excludedMemberUsages = [];
         $previousOrigin = null;
         $alternativeOriginKeys = [];
-        $trackAccess = $this->uselessVisibilityAnalyser->isEnabled();
+        $trackAccess = $this->tooWideVisibilityAnalyser->isEnabled();
 
         foreach ($knownCollectedUsages as $collectedUsage) {
             if ($trackAccess) { // also for excluded usages, those still need the visibility
                 $accessedMember = $collectedUsage->getUsage();
-                $this->uselessVisibilityAnalyser->recordAccess(
+                $this->tooWideVisibilityAnalyser->recordAccess(
                     $collectedUsage,
                     $this->getMemberHolders($accessedMember->getMemberRef(), $accessedMember->getAccessType()),
                 );
@@ -452,7 +452,7 @@ final class DeadCodeRule implements Rule, DiagnoseExtension
 
         return [
             ...$errors,
-            ...$this->uselessVisibilityAnalyser->finish($this->blackMembers),
+            ...$this->tooWideVisibilityAnalyser->finish($this->blackMembers),
         ];
     }
 

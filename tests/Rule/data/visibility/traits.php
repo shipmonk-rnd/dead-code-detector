@@ -3,7 +3,7 @@
 namespace VisibilityTraits;
 
 trait MyTrait {
-    public function traitPublicSelfOnly(): void {} // error: Method VisibilityTraits\MyTrait::traitPublicSelfOnly has useless public visibility (can be private)
+    public function traitPublicSelfOnly(): void {} // error: Method VisibilityTraits\MyTrait::traitPublicSelfOnly() is used only in classes that use the trait, it can be private
     public function traitPublicExternal(): void {} // no error - used externally via host class
 }
 

@@ -6,13 +6,13 @@ namespace VisibilityDescendantOverride;
 
 class Base {
     // Only used by self, but overridden by child → needs protected
-    public function overriddenMethod(): void {} // error: Method VisibilityDescendantOverride\Base::overriddenMethod has useless public visibility (can be protected)
+    public function overriddenMethod(): void {} // error: Method VisibilityDescendantOverride\Base::overriddenMethod() is used only in its class hierarchy, it can be protected
 
     // Used only by self, NOT overridden → can be private
-    public function notOverridden(): void {} // error: Method VisibilityDescendantOverride\Base::notOverridden has useless public visibility (can be private)
+    public function notOverridden(): void {} // error: Method VisibilityDescendantOverride\Base::notOverridden() is used only in its class, it can be private
 
-    public const OVERRIDDEN_CONST = 1; // error: Constant VisibilityDescendantOverride\Base::OVERRIDDEN_CONST has useless public visibility (can be protected)
-    public const NOT_OVERRIDDEN_CONST = 2; // error: Constant VisibilityDescendantOverride\Base::NOT_OVERRIDDEN_CONST has useless public visibility (can be private)
+    public const OVERRIDDEN_CONST = 1; // error: Constant VisibilityDescendantOverride\Base::OVERRIDDEN_CONST is used only in its class hierarchy, it can be protected
+    public const NOT_OVERRIDDEN_CONST = 2; // error: Constant VisibilityDescendantOverride\Base::NOT_OVERRIDDEN_CONST is used only in its class, it can be private
 
     public function entry(): void {
         $this->overriddenMethod();
@@ -23,7 +23,7 @@ class Base {
 }
 
 class Child extends Base {
-    public function overriddenMethod(): void {} // error: Method VisibilityDescendantOverride\Child::overriddenMethod has useless public visibility (can be protected)
+    public function overriddenMethod(): void {} // error: Method VisibilityDescendantOverride\Child::overriddenMethod() is used only in its class hierarchy, it can be protected
 
     public const OVERRIDDEN_CONST = 10; // no error - zero usages, skipped
 }

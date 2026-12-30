@@ -11,7 +11,7 @@ class Service {
         return 1;
     }
 
-    public function helper(): int { // error: Method VisibilityExcluded\Service::helper has useless public visibility (can be private)
+    public function helper(): int { // error: Method VisibilityExcluded\Service::helper() is used only in its class, it can be private
         return 2;
     }
 }

@@ -5,7 +5,7 @@ namespace VisibilityInheritance;
 class Parent_ {
     protected function parentProtected(): void {} // no error - overridden by child, protected is needed (child calls via parent::)
 
-    public function publicOnlyHierarchy(): void {} // error: Method VisibilityInheritance\Parent_::publicOnlyHierarchy has useless public visibility (can be protected)
+    public function publicOnlyHierarchy(): void {} // error: Method VisibilityInheritance\Parent_::publicOnlyHierarchy() is used only in its class hierarchy, it can be protected
 }
 
 class Child extends Parent_ {

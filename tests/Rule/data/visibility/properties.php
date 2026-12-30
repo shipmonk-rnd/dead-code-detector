@@ -3,9 +3,9 @@
 namespace VisibilityProperties;
 
 class MyClass {
-    public string $publicOnlySelf = ''; // error: Property VisibilityProperties\MyClass::$publicOnlySelf has useless public visibility (can be private)
+    public string $publicOnlySelf = ''; // error: Property VisibilityProperties\MyClass::$publicOnlySelf is used only in its class, it can be private
     public string $publicUsedExternally = ''; // no error
-    protected string $protectedOnlySelf = ''; // error: Property VisibilityProperties\MyClass::$protectedOnlySelf has useless protected visibility (can be private)
+    protected string $protectedOnlySelf = ''; // error: Property VisibilityProperties\MyClass::$protectedOnlySelf is used only in its class, it can be private
 
     public function entry(): void {
         echo $this->publicOnlySelf;
@@ -15,7 +15,7 @@ class MyClass {
 
 class PromotedPropertyClass {
     public function __construct(
-        public string $publicPromotedOnlySelf = '', // error: Property VisibilityProperties\PromotedPropertyClass::$publicPromotedOnlySelf has useless public visibility (can be private)
+        public string $publicPromotedOnlySelf = '', // error: Property VisibilityProperties\PromotedPropertyClass::$publicPromotedOnlySelf is used only in its class, it can be private
         public string $publicPromotedExternal = '',  // no error
     ) {
     }

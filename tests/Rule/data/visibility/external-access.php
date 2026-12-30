@@ -13,11 +13,11 @@ class Callables {
         return $a <=> $b;
     }
 
-    public function bound(): int { // error: Method VisibilityExternalAccess\Callables::bound has useless public visibility (can be private)
+    public function bound(): int { // error: Method VisibilityExternalAccess\Callables::bound() is used only in its class, it can be private
         return 1;
     }
 
-    public function direct(): int { // error: Method VisibilityExternalAccess\Callables::direct has useless public visibility (can be private)
+    public function direct(): int { // error: Method VisibilityExternalAccess\Callables::direct() is used only in its class, it can be private
         return 2;
     }
 }
@@ -32,7 +32,7 @@ class Encoded {
 }
 
 class NotEncoded {
-    public int $internal = 2; // error: Property VisibilityExternalAccess\NotEncoded::$internal has useless public visibility (can be private)
+    public int $internal = 2; // error: Property VisibilityExternalAccess\NotEncoded::$internal is used only in its class, it can be private
 
     public function get(): int { // no error - used externally
         return $this->internal;
@@ -41,7 +41,7 @@ class NotEncoded {
 
 #[\Attribute]
 class Marker {
-    public function __construct(public int $value = 0) {} // error: Property VisibilityExternalAccess\Marker::$value has useless public visibility (can be private)
+    public function __construct(public int $value = 0) {} // error: Property VisibilityExternalAccess\Marker::$value is used only in its class, it can be private
 
     #[Marker(1)]
     public function self(): self { // no error - used externally

@@ -9,7 +9,7 @@ use ShipMonk\PHPStan\DeadCode\Enum\MemberType;
 use ShipMonk\PHPStan\DeadCode\Enum\Visibility;
 use ShipMonk\PHPStan\DeadCode\Transformer\ChangeVisibilityTransformer;
 use ShipMonk\PHPStan\DeadCode\Transformer\FileSystem;
-use ShipMonk\PHPStan\DeadCode\Visibility\UselessVisibilityAnalyser;
+use ShipMonk\PHPStan\DeadCode\Visibility\TooWideVisibilityAnalyser;
 use function count;
 use function in_array;
 
@@ -17,9 +17,9 @@ final class ChangeVisibilityFormatter implements ErrorFormatter
 {
 
     private const IDENTIFIERS = [
-        UselessVisibilityAnalyser::IDENTIFIER_METHOD,
-        UselessVisibilityAnalyser::IDENTIFIER_CONSTANT,
-        UselessVisibilityAnalyser::IDENTIFIER_PROPERTY,
+        TooWideVisibilityAnalyser::IDENTIFIER_METHOD,
+        TooWideVisibilityAnalyser::IDENTIFIER_CONSTANT,
+        TooWideVisibilityAnalyser::IDENTIFIER_PROPERTY,
     ];
 
     public function __construct(

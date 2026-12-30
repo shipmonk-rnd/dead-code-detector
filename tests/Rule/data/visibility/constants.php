@@ -3,9 +3,9 @@
 namespace VisibilityConstants;
 
 class MyClass {
-    public const PUBLIC_ONLY_SELF = 1; // error: Constant VisibilityConstants\MyClass::PUBLIC_ONLY_SELF has useless public visibility (can be private)
+    public const PUBLIC_ONLY_SELF = 1; // error: Constant VisibilityConstants\MyClass::PUBLIC_ONLY_SELF is used only in its class, it can be private
     public const PUBLIC_EXTERNAL = 2; // no error
-    protected const PROTECTED_ONLY_SELF = 3; // error: Constant VisibilityConstants\MyClass::PROTECTED_ONLY_SELF has useless protected visibility (can be private)
+    protected const PROTECTED_ONLY_SELF = 3; // error: Constant VisibilityConstants\MyClass::PROTECTED_ONLY_SELF is used only in its class, it can be private
 
     public function entry(): void {
         echo self::PUBLIC_ONLY_SELF;

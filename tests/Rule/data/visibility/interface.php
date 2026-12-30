@@ -9,7 +9,7 @@ interface MyInterface {
 
 class Implementor implements MyInterface {
     public function interfaceMethod(): void {} // no error - implements interface, must be public
-    public function ownMethod(): void {} // error: Method VisibilityInterface\Implementor::ownMethod has useless public visibility (can be private)
+    public function ownMethod(): void {} // error: Method VisibilityInterface\Implementor::ownMethod() is used only in its class, it can be private
 
     public function entry(): void { // no error - used externally
         $this->ownMethod();

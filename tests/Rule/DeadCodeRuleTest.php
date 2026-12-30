@@ -80,7 +80,7 @@ use ShipMonk\PHPStan\DeadCode\Provider\VendorUsageProvider;
 use ShipMonk\PHPStan\DeadCode\Provider\VirtualUsageData;
 use ShipMonk\PHPStan\DeadCode\Transformer\ChangeVisibilityTransformer;
 use ShipMonk\PHPStan\DeadCode\Transformer\FileSystem;
-use ShipMonk\PHPStan\DeadCode\Visibility\UselessVisibilityAnalyser;
+use ShipMonk\PHPStan\DeadCode\Visibility\TooWideVisibilityAnalyser;
 use ShipMonk\PHPStanDev\RuleTestCase as ShipMonkRuleTestCase;
 use Throwable;
 use Traversable;
@@ -139,7 +139,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     private bool $detectNeverWrittenProperties = true;
 
-    private bool $detectUselessVisibility = false;
+    private bool $detectTooWideVisibility = false;
 
     private ?DeadCodeRule $rule = null;
 
@@ -164,7 +164,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
                 ),
                 $this->getUsageCacheStorage(),
                 $classHierarchy = new ClassHierarchy(),
-                new UselessVisibilityAnalyser($classHierarchy, self::createReflectionProvider(), $this->detectUselessVisibility, $this->detectUselessVisibility, $this->detectUselessVisibility),
+                new TooWideVisibilityAnalyser($classHierarchy, self::createReflectionProvider(), $this->detectTooWideVisibility, $this->detectTooWideVisibility, $this->detectTooWideVisibility),
                 $this->detectDeadMethods,
                 $this->detectDeadConstants,
                 $this->detectDeadEnumCases,
@@ -319,10 +319,10 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     /**
      * @param non-empty-list<string> $files
      */
-    #[DataProvider('provideUselessVisibilityFiles')]
-    public function testUselessVisibility(array $files): void
+    #[DataProvider('provideTooWideVisibilityFiles')]
+    public function testTooWideVisibility(array $files): void
     {
-        $this->detectOnlyUselessVisibility();
+        $this->detectOnlyTooWideVisibility();
         $this->analyzeFiles($files);
     }
 
@@ -331,14 +331,14 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
      *
      * @param non-empty-list<string> $files
      */
-    #[DataProvider('provideUselessVisibilityFiles')]
+    #[DataProvider('provideTooWideVisibilityFiles')]
     public function testCodeWithFixedVisibilityRuns(array $files): void
     {
-        $this->detectOnlyUselessVisibility();
+        $this->detectOnlyTooWideVisibility();
         $changes = [];
 
         foreach ($this->gatherAnalyserErrors($files) as $error) {
-            if (!$this->isUselessVisibilityError($error)) {
+            if (!$this->isTooWideVisibilityError($error)) {
                 continue;
             }
 
@@ -384,20 +384,20 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
 
     public function testVendorAncestorLimitsVisibilityWithoutProviders(): void
     {
-        $this->detectOnlyUselessVisibility();
+        $this->detectOnlyTooWideVisibility();
         $this->providersEnabled = false;
         $this->analyzeFiles([__DIR__ . '/data/visibility/vendor-floor.php']);
     }
 
     public function testDeadMemberGetsNoVisibilityError(): void
     {
-        $this->detectUselessVisibility = true;
+        $this->detectTooWideVisibility = true;
         $this->analyzeFiles([__DIR__ . '/data/visibility-dead/dead.php']);
     }
 
     public function testChangeVisibilityFormatter(): void
     {
-        $this->detectOnlyUselessVisibility();
+        $this->detectOnlyTooWideVisibility();
         $file = __DIR__ . '/data/visibility/modifiers.php';
         $written = null;
 
@@ -434,7 +434,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
     /**
      * @return iterable<string, array{non-empty-list<string>}>
      */
-    public static function provideUselessVisibilityFiles(): iterable
+    public static function provideTooWideVisibilityFiles(): iterable
     {
         $files = glob(__DIR__ . '/data/visibility/*.php');
         self::assertNotFalse($files);
@@ -449,9 +449,9 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         ]];
     }
 
-    private function detectOnlyUselessVisibility(): void
+    private function detectOnlyTooWideVisibility(): void
     {
-        $this->detectUselessVisibility = true;
+        $this->detectTooWideVisibility = true;
         $this->detectDeadMethods = false;
         $this->detectDeadConstants = false;
         $this->detectDeadEnumCases = false;
@@ -459,9 +459,9 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         $this->detectNeverWrittenProperties = false;
     }
 
-    private function isUselessVisibilityError(Error $error): bool
+    private function isTooWideVisibilityError(Error $error): bool
     {
-        return str_starts_with((string) $error->getIdentifier(), 'shipmonk.uselessVisibility.');
+        return str_starts_with((string) $error->getIdentifier(), 'shipmonk.tooWideVisibility.');
     }
 
     public function testMixedCallsTracked(): void
@@ -1651,7 +1651,7 @@ final class DeadCodeRuleTest extends ShipMonkRuleTestCase
         foreach ($errors as $error) {
             $result[] = $error;
 
-            if ($this->isUselessVisibilityError($error)) {
+            if ($this->isTooWideVisibilityError($error)) {
                 continue;
             }
 

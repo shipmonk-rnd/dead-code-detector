@@ -3,14 +3,14 @@
 namespace VisibilityFixBasic;
 
 class FixClass {
-    public const PUBLIC_CONST = 1; // error: Constant VisibilityFixBasic\FixClass::PUBLIC_CONST has useless public visibility (can be private)
-    protected const PROTECTED_CONST = 2; // error: Constant VisibilityFixBasic\FixClass::PROTECTED_CONST has useless protected visibility (can be private)
+    public const PUBLIC_CONST = 1; // error: Constant VisibilityFixBasic\FixClass::PUBLIC_CONST is used only in its class, it can be private
+    protected const PROTECTED_CONST = 2; // error: Constant VisibilityFixBasic\FixClass::PROTECTED_CONST is used only in its class, it can be private
 
-    public string $publicProp = ''; // error: Property VisibilityFixBasic\FixClass::$publicProp has useless public visibility (can be private)
-    protected string $protectedProp = ''; // error: Property VisibilityFixBasic\FixClass::$protectedProp has useless protected visibility (can be private)
+    public string $publicProp = ''; // error: Property VisibilityFixBasic\FixClass::$publicProp is used only in its class, it can be private
+    protected string $protectedProp = ''; // error: Property VisibilityFixBasic\FixClass::$protectedProp is used only in its class, it can be private
 
-    public function publicMethod(): void {} // error: Method VisibilityFixBasic\FixClass::publicMethod has useless public visibility (can be private)
-    protected function protectedMethod(): void {} // error: Method VisibilityFixBasic\FixClass::protectedMethod has useless protected visibility (can be private)
+    public function publicMethod(): void {} // error: Method VisibilityFixBasic\FixClass::publicMethod() is used only in its class, it can be private
+    protected function protectedMethod(): void {} // error: Method VisibilityFixBasic\FixClass::protectedMethod() is used only in its class, it can be private
 
     public function entry(): void { // no error - used externally
         echo self::PUBLIC_CONST;
@@ -23,7 +23,7 @@ class FixClass {
 }
 
 class FixParentChild {
-    public function parentMethod(): void {} // error: Method VisibilityFixBasic\FixParentChild::parentMethod has useless public visibility (can be protected)
+    public function parentMethod(): void {} // error: Method VisibilityFixBasic\FixParentChild::parentMethod() is used only in its class hierarchy, it can be protected
 
     public function entry(): void { // no error - used externally
     }
@@ -37,7 +37,7 @@ class FixChild extends FixParentChild {
 
 class FixPromoted {
     public function __construct(
-        public string $promotedProp = '', // error: Property VisibilityFixBasic\FixPromoted::$promotedProp has useless public visibility (can be private)
+        public string $promotedProp = '', // error: Property VisibilityFixBasic\FixPromoted::$promotedProp is used only in its class, it can be private
     ) {
     }
 
