@@ -23,7 +23,7 @@ class Base {
 }
 
 class Child extends Base {
-    public function overriddenMethod(): void {} // no error - zero usages, skipped
+    public function overriddenMethod(): void {} // error: Method VisibilityDescendantOverride\Child::overriddenMethod has useless public visibility (can be protected)
 
     public const OVERRIDDEN_CONST = 10; // no error - zero usages, skipped
 }

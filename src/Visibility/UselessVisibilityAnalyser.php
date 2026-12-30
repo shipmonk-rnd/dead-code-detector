@@ -87,6 +87,23 @@ final class UselessVisibilityAnalyser
      */
     private ?array $directTraitUsers = null;
 
+    /**
+     * @var array<string, Visibility::*>
+     */
+    private array $widestAccess = [];
+
+    /**
+     * @var array<string, mixed>
+     */
+    private array $deadMemberKeys = [];
+
+    /**
+     * member => its visibility after all reported changes
+     *
+     * @var array<string, Visibility::*>
+     */
+    private array $newVisibility = [];
+
     public function __construct(
         private readonly ClassHierarchy $classHierarchy,
         private readonly ReflectionProvider $reflectionProvider,
@@ -122,65 +139,34 @@ final class UselessVisibilityAnalyser
         $this->aliasedTraitMembers = [];
         $this->directTraitUsers = null;
 
+        $this->widestAccess = $widestAccess;
+        $this->deadMemberKeys = $deadMemberKeys;
+        $this->newVisibility = [];
+
         $errors = [];
 
         foreach ($typeDefinitions as $typeName => $typeDefinition) {
-            $kind = $typeDefinition['kind'];
+            $membersByType = [
+                [MemberType::METHOD, $typeDefinition['methods']],
+                [MemberType::CONSTANT, $typeDefinition['constants']],
+                [MemberType::PROPERTY, $typeDefinition['properties']],
+            ];
 
-            if ($kind === ClassLikeKind::INTERFACE->value) {
-                continue; // interface members are always public
-            }
+            foreach ($membersByType as [$memberType, $members]) {
+                foreach ($members as $memberName => $memberData) {
+                    $declared = $this->getEffectiveVisibility($memberData['visibility']);
+                    $new = $this->getNewVisibility($typeName, $memberType, $memberName, $memberData);
 
-            if ($this->detectMethods) {
-                foreach ($typeDefinition['methods'] as $methodName => $methodData) {
-                    $abstract = $methodData['abstract'] ?? false;
-
-                    if ($abstract && $kind === ClassLikeKind::TRAIT->value) {
-                        continue; // only a requirement for the holder, the real method lives elsewhere
-                    }
-
-                    if (str_starts_with($methodName, '__') && !in_array($methodName, ['__construct', '__clone'], true)) {
-                        continue; // the engine calls magic methods
-                    }
-
-                    $keys = (new ClassMethodRef($typeName, $methodName, possibleDescendant: false))->toKeys(AccessType::READ);
-                    $minimalFloor = $abstract ? Visibility::PROTECTED : self::NO_FLOOR;
-                    $error = $this->analyseMember($typeName, $typeDefinition['file'], MemberType::METHOD, $methodName, $methodData, $keys, $minimalFloor, $widestAccess, $deadMemberKeys);
-
-                    if ($error !== null) {
-                        $errors[] = $error;
-                    }
-                }
-            }
-
-            if ($this->detectConstants) {
-                foreach ($typeDefinition['constants'] as $constantName => $constantData) {
-                    $keys = (new ClassConstantRef($typeName, $constantName, possibleDescendant: false, isEnumCase: TrinaryLogic::createNo()))->toKeys(AccessType::READ);
-                    $error = $this->analyseMember($typeName, $typeDefinition['file'], MemberType::CONSTANT, $constantName, $constantData, $keys, self::NO_FLOOR, $widestAccess, $deadMemberKeys);
-
-                    if ($error !== null) {
-                        $errors[] = $error;
-                    }
-                }
-            }
-
-            if ($this->detectProperties) {
-                foreach ($typeDefinition['properties'] as $propertyName => $propertyData) {
-                    if ($propertyData['asymmetric'] ?? false) {
-                        continue; // the set visibility limits the change, not supported
-                    }
-
-                    $propertyRef = new ClassPropertyRef($typeName, $propertyName, possibleDescendant: false);
-                    $keys = [...$propertyRef->toKeys(AccessType::READ), ...$propertyRef->toKeys(AccessType::WRITE)];
-                    $error = $this->analyseMember($typeName, $typeDefinition['file'], MemberType::PROPERTY, $propertyName, $propertyData, $keys, self::NO_FLOOR, $widestAccess, $deadMemberKeys);
-
-                    if ($error !== null) {
-                        $errors[] = $error;
+                    if ($this->isStricter($new, $declared)) {
+                        $errors[] = $this->buildError($typeName, $memberType, $memberName, $declared, $new, $typeDefinition['file'], $memberData['line']);
                     }
                 }
             }
         }
 
+        $this->widestAccess = [];
+        $this->deadMemberKeys = [];
+        $this->newVisibility = [];
         $this->typeDefinitions = [];
         $this->traitMembers = [];
         $this->traitMemberHolders = null;
@@ -191,61 +177,86 @@ final class UselessVisibilityAnalyser
     }
 
     /**
+     * The visibility that the member has after all reported changes. It is the declared one when the member gets no report.
+     * The floor of a member comes from the new visibility of the same member in the ancestors, so one run is enough.
+     *
      * @param MemberDefinition $memberData
-     * @param list<string> $memberKeys
-     * @param Visibility::* $minimalFloor
-     * @param array<string, Visibility::*> $widestAccess
-     * @param array<string, mixed> $deadMemberKeys
+     * @return Visibility::*
      */
-    private function analyseMember(
+    private function getNewVisibility(
         string $typeName,
-        string $file,
         MemberType $memberType,
         string $memberName,
         array $memberData,
-        array $memberKeys,
-        int $minimalFloor,
-        array $widestAccess,
-        array $deadMemberKeys,
-    ): ?IdentifierRuleError
+    ): int
     {
-        $declared = $this->getEffectiveVisibility($memberData['visibility']);
+        $cacheKey = "{$memberType->value}/{$typeName}::{$memberName}";
 
-        if ($declared === Visibility::PRIVATE) {
-            return null;
+        if (isset($this->newVisibility[$cacheKey])) {
+            return $this->newVisibility[$cacheKey];
         }
+
+        $declared = $this->getEffectiveVisibility($memberData['visibility']);
+        $this->newVisibility[$cacheKey] = $declared; // also the answer for a cycle: a class and its ancestor can use the same trait
+
+        $kind = $this->typeDefinitions[$typeName]['kind'] ?? null;
+        $abstract = $memberData['abstract'] ?? false;
+
+        $skipped = match ($memberType) {
+            MemberType::METHOD => !$this->detectMethods
+                || ($abstract && $kind === ClassLikeKind::TRAIT->value) // only a requirement for the holder, the real method lives elsewhere
+                || (str_starts_with($memberName, '__') && !in_array($memberName, ['__construct', '__clone'], true)), // the engine calls magic methods
+            MemberType::CONSTANT => !$this->detectConstants,
+            MemberType::PROPERTY => !$this->detectProperties
+                || ($memberData['asymmetric'] ?? false), // the set visibility limits the change, not supported
+        };
+
+        if ($skipped || $kind === ClassLikeKind::INTERFACE->value || $declared === Visibility::PRIVATE) {
+            return $declared;
+        }
+
+        $memberKeys = match ($memberType) {
+            MemberType::METHOD => (new ClassMethodRef($typeName, $memberName, possibleDescendant: false))->toKeys(AccessType::READ),
+            MemberType::CONSTANT => (new ClassConstantRef($typeName, $memberName, possibleDescendant: false, isEnumCase: TrinaryLogic::createNo()))->toKeys(AccessType::READ),
+            MemberType::PROPERTY => [
+                ...(new ClassPropertyRef($typeName, $memberName, possibleDescendant: false))->toKeys(AccessType::READ),
+                ...(new ClassPropertyRef($typeName, $memberName, possibleDescendant: false))->toKeys(AccessType::WRITE),
+            ],
+        };
 
         $required = null;
 
         foreach ($memberKeys as $memberKey) {
-            if (array_key_exists($memberKey, $deadMemberKeys)) {
-                return null; // reported as dead, no need to tune its visibility
+            if (array_key_exists($memberKey, $this->deadMemberKeys)) {
+                return $declared; // reported as dead, no need to tune its visibility
             }
 
-            if (isset($widestAccess[$memberKey])) {
+            if (isset($this->widestAccess[$memberKey])) {
                 $required = $required === null
-                    ? $widestAccess[$memberKey]
-                    : $this->wider($required, $widestAccess[$memberKey]);
+                    ? $this->widestAccess[$memberKey]
+                    : $this->wider($required, $this->widestAccess[$memberKey]);
             }
         }
 
         if ($required === null) {
-            return null; // no known usage, nothing to base the decision on
+            return $declared; // no known usage, nothing to base the decision on
         }
 
-        $required = $this->wider($required, $minimalFloor);
+        if ($abstract) {
+            $required = $this->wider($required, Visibility::PROTECTED);
+        }
 
         if (!$this->isStricter($required, $declared)) {
-            return null;
+            return $declared;
         }
 
         $required = $this->wider($required, $this->getHierarchyFloor($typeName, $memberType, $memberName));
 
-        if (!$this->isStricter($required, $declared)) {
-            return null;
+        if ($this->isStricter($required, $declared)) {
+            $this->newVisibility[$cacheKey] = $required;
         }
 
-        return $this->buildError($typeName, $memberType, $memberName, $declared, $required, $file, $memberData['line']);
+        return $this->newVisibility[$cacheKey];
     }
 
     /**
@@ -294,7 +305,7 @@ final class UselessVisibilityAnalyser
         ];
 
         foreach ($ancestors as $ancestor) {
-            $ancestorVisibility = $this->getDeclaredVisibility($ancestor, $memberType, $memberName);
+            $ancestorVisibility = $this->getDeclaredVisibility($ancestor, $memberType, $memberName, afterChange: true);
 
             if ($ancestorVisibility === null || $ancestorVisibility === Visibility::PRIVATE) {
                 continue; // a private member of an ancestor sets no limit
@@ -336,6 +347,7 @@ final class UselessVisibilityAnalyser
         string $typeName,
         MemberType $memberType,
         string $memberName,
+        bool $afterChange = false,
     ): ?int
     {
         $typeDefinition = $this->typeDefinitions[$typeName] ?? null;
@@ -347,8 +359,12 @@ final class UselessVisibilityAnalyser
         $ownMember = $this->findMember($typeName, $memberType, $memberName);
 
         if ($ownMember !== null) {
-            return $typeDefinition['kind'] === ClassLikeKind::INTERFACE->value
-                ? Visibility::PUBLIC
+            if ($typeDefinition['kind'] === ClassLikeKind::INTERFACE->value) {
+                return Visibility::PUBLIC;
+            }
+
+            return $afterChange
+                ? $this->getNewVisibility($typeName, $memberType, $this->findMemberName($typeName, $memberType, $memberName), $ownMember)
                 : $this->getEffectiveVisibility($ownMember['visibility']);
         }
 
@@ -365,7 +381,9 @@ final class UselessVisibilityAnalyser
                 $traitMember = $this->findMember($traitName, $memberType, $originalName);
 
                 if ($traitMember !== null) {
-                    return $this->getEffectiveVisibility($traitMember['visibility']);
+                    return $afterChange
+                        ? $this->getNewVisibility($traitName, $memberType, $this->findMemberName($traitName, $memberType, $originalName), $traitMember)
+                        : $this->getEffectiveVisibility($traitMember['visibility']);
                 }
             }
         }
@@ -439,6 +457,23 @@ final class UselessVisibilityAnalyser
         }
 
         return null;
+    }
+
+    private function findMemberName(
+        string $typeName,
+        MemberType $memberType,
+        string $memberName,
+    ): string
+    {
+        if ($memberType === MemberType::METHOD && !isset($this->typeDefinitions[$typeName]['methods'][$memberName])) {
+            foreach (array_keys($this->typeDefinitions[$typeName]['methods'] ?? []) as $name) {
+                if (strcasecmp($name, $memberName) === 0) {
+                    return $name;
+                }
+            }
+        }
+
+        return $memberName;
     }
 
     /**
