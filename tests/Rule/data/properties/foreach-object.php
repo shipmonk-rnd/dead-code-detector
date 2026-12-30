@@ -47,12 +47,12 @@ final class IteratedNullable
 
 final class IteratedByReference
 {
-    public string $prop;
+    public $prop;
 }
 
 final class IteratedByValue
 {
-    public string $prop; // error: Property ForeachObject\IteratedByValue::$prop is never written
+    public $prop; // error: Property ForeachObject\IteratedByValue::$prop is never written
 }
 
 /**
