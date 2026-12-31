@@ -3,12 +3,14 @@
 namespace ShipMonk\PHPStan\DeadCode\Compatibility;
 
 use LogicException;
+use PHPStan\Command\Output;
+use PHPStan\Diagnose\DiagnoseExtension;
 use function array_map;
 use function count;
 use function implode;
 use function var_export;
 
-final class BackwardCompatibilityChecker
+final class BackwardCompatibilityChecker implements DiagnoseExtension
 {
 
     /**
@@ -17,6 +19,7 @@ final class BackwardCompatibilityChecker
     public function __construct(
         private readonly array $servicesWithOldTag,
         private readonly ?bool $trackMixedAccessParameterValue,
+        private readonly ?bool $offloadCollectorDataParameterValue,
     )
     {
     }
@@ -35,6 +38,19 @@ final class BackwardCompatibilityChecker
             $newValue = var_export(!$this->trackMixedAccessParameterValue, return: true);
             throw new LogicException("Using deprecated parameter 'trackMixedAccess', please use 'parameters.shipmonkDeadCode.usageExcluders.usageOverMixed.enabled: $newValue' instead.");
         }
+    }
+
+    /**
+     * PHPStan calls this with -vvv, and writes it to stderr, so it does not break machine-readable output
+     */
+    public function print(Output $output): void
+    {
+        if ($this->offloadCollectorDataParameterValue === null) {
+            return;
+        }
+
+        $output->writeLineFormatted('');
+        $output->writeLineFormatted("<fg=yellow>Parameter 'shipmonkDeadCode.cache.offloadCollectorData' is deprecated and has no effect. Remove it from your configuration.</>");
     }
 
 }
